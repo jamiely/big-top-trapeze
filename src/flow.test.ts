@@ -4,9 +4,10 @@ import { NETS, NET_SECONDS } from './sim';
 
 /** Advance in 60 Hz frames, as the browser does. */
 const wait = (flow: Flow, seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) flow.tick(1 / 60); };
+/** Let go early and fall into the net; returns once the flyer is back on a bar or the run is over. */
 const miss = (flow: Flow) => {
   flow.down(); wait(flow, 0.3); flow.up();
-  wait(flow, 3 + NET_SECONDS);
+  for (let t = 0; t < 3 + NET_SECONDS && flow.phase === 'play' && !(flow.sim.flyer.mode === 'ready' && t > 0.5); t += 1 / 60) flow.tick(1 / 60);
 };
 
 describe('flow', () => {
