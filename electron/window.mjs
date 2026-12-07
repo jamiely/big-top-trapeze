@@ -1,4 +1,4 @@
-// Window placement for the cabinet: fill the display the game opens on, whatever its orientation.
+// Window placement for a portrait display: fill the display the game opens on, whatever its orientation.
 // A fixed landscape size left most of a portrait (rotated) monitor unused.
 export const FULLSCREEN_FLAG = "--fullscreen";
 

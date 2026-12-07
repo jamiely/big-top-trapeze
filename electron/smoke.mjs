@@ -49,12 +49,11 @@ export function prepareSmoke(win, projectRoot) {
     await win.loadURL('bigtop://app/index.html?test&seed=42');
     win.show();
     await waitFor(() => evaluate('Boolean(window.bigtop?.flow)'), 'game handle');
-    const canvas = await evaluate(`(() => {
+    // The first frame lands on the next animation frame, not with the game handle.
+    await waitFor(() => evaluate(`(() => {
       const c = document.querySelector('#game');
-      const px = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data;
-      return { width: c.width, height: c.height, painted: px[3] > 0 };
-    })()`);
-    assert.ok(canvas.width > 0 && canvas.height > 0 && canvas.painted, 'canvas draws');
+      return c.width > 0 && c.height > 0 && c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data[3] > 0;
+    })()`), 'canvas draws');
     assert.ok(completedResources.length > 0);
     assert.ok(completedResources.every(url => url.startsWith('bigtop://app/') || url.startsWith('data:') || url.startsWith('blob:')), `Nonlocal assets: ${completedResources}`);
     const state = () => evaluate(`(() => {

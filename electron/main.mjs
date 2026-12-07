@@ -8,8 +8,6 @@ const projectRoot = fileURLToPath(new URL("../", import.meta.url));
 const distRoot = path.join(projectRoot, "dist");
 const origin = "bigtop://app";
 const smoke = process.env.BIGTOP_ELECTRON_SMOKE === "1";
-// CI can render the same WebGL scene with Chromium's software backend.
-if (smoke) app.commandLine.appendSwitch("enable-unsafe-swiftshader");
 // Sound is synthesized with Web Audio; let it start without waiting for a gesture (the game still unlocks on input).
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 const devUrl = process.env.VITE_DEV_SERVER_URL;
@@ -87,13 +85,17 @@ async function createWindow() {
     }
   };
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-  win.webContents.on("will-navigate", (event, url) => {
-    if (!isLocal(url)) event.preventDefault();
-  });
+  for (const name of ["will-navigate", "will-redirect", "will-frame-navigate"]) {
+    win.webContents.on(name, (event, url) => {
+      if (!isLocal(url ?? event.url)) event.preventDefault();
+    });
+  }
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
   // Holding C (the credit button) for two seconds quits back to the launcher; a tap still adds a credit.
   let exitTimer = null;
+  // A key released while the window is unfocused never reports keyUp; don't let that quit the game.
+  win.on("blur", () => { clearTimeout(exitTimer); exitTimer = null; });
   win.webContents.on("before-input-event", (event, input) => {
     if (input.code === "KeyC") {
       if (input.type === "keyUp") { clearTimeout(exitTimer); exitTimer = null; }

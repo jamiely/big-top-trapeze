@@ -11,7 +11,7 @@ A one-button circus climb. Hang on a swinging trapeze, let go at the perfect mom
 - Miss and you bounce off the safety net under the last bar you caught. You have three nets.
 - For the first three jumps a faint dotted line shows where you would fly.
 - Later bars sway harder, some hang higher (gold ropes and a star), and some ride along a wire with a clown on a unicycle.
-- **C** adds a credit in credit mode (`?credits=1` in the browser, `--credits` on desktop; free play is the default). Each start costs one credit..
+- **C** adds a credit in credit mode (`?credits=1` in the browser, `--credits` on desktop; free play is the default). Each start costs one credit.
 - **M** mutes. **F11** toggles fullscreen.
 - Desktop only: `--fullscreen` starts fullscreen, **Escape** quits, and **holding C for two seconds** quits.
 
