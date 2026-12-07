@@ -13,6 +13,7 @@ if (smoke) app.commandLine.appendSwitch("enable-unsafe-swiftshader");
 // Sound is synthesized with Web Audio; let it start without waiting for a gesture (the game still unlocks on input).
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
 const devUrl = process.env.VITE_DEV_SERVER_URL;
+const HOLD_EXIT_MS = 2000;
 const mimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -68,7 +69,7 @@ async function createWindow() {
   const layout = windowLayout(screen.getPrimaryDisplay(), process.argv);
   const win = new BrowserWindow({
     title: "Big Top Trapeze",
-    ...(smoke ? { width: 1440, height: 900 } : layout.bounds),
+    ...(smoke ? { width: 630, height: 1008 } : layout.bounds),
     fullscreen: !smoke && layout.fullscreen,
     autoHideMenuBar: true,
     backgroundColor: "#05070d",
@@ -91,7 +92,13 @@ async function createWindow() {
   });
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   win.webContents.session.setPermissionCheckHandler(() => false);
+  // Holding C (the credit button) for two seconds quits back to the launcher; a tap still adds a credit.
+  let exitTimer = null;
   win.webContents.on("before-input-event", (event, input) => {
+    if (input.code === "KeyC") {
+      if (input.type === "keyUp") { clearTimeout(exitTimer); exitTimer = null; }
+      else if (input.type === "keyDown" && !exitTimer) exitTimer = setTimeout(() => win.close(), HOLD_EXIT_MS);
+    }
     if (input.type !== "keyDown") return;
     if (input.key === "Escape") {
       event.preventDefault();

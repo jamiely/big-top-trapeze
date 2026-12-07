@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-/** Real protocol, real WebGL, real Space events; no simulated input in the renderer. */
+/** Real protocol, real canvas, real Space events; no simulated input in the renderer. */
 export function prepareSmoke(win, projectRoot) {
   const failures = [], completedResources = [];
   win.webContents.debugger.attach('1.3');
@@ -39,48 +39,44 @@ export function prepareSmoke(win, projectRoot) {
     await pause(40);
     win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
   };
+  const hold = async (ms) => {
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+    await pause(ms);
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+  };
   return async () => {
     await networkReady;
     await win.loadURL('bigtop://app/index.html?test&seed=42');
     win.show();
-    await waitFor(() => evaluate('Boolean(window.bigtop?.stage.renderer.info.render.calls)'), 'WebGL draw calls');
-    const renderer = await evaluate(`(() => {
-      const canvas = document.querySelector('#viewport canvas');
-      return { webgl: Boolean(canvas.getContext('webgl2')), width: canvas.width, height: canvas.height };
+    await waitFor(() => evaluate('Boolean(window.bigtop?.flow)'), 'game handle');
+    const canvas = await evaluate(`(() => {
+      const c = document.querySelector('#game');
+      const px = c.getContext('2d').getImageData(c.width / 2, c.height / 2, 1, 1).data;
+      return { width: c.width, height: c.height, painted: px[3] > 0 };
     })()`);
-    assert.equal(renderer.webgl, true);
-    assert.ok(renderer.width > 0 && renderer.height > 0);
+    assert.ok(canvas.width > 0 && canvas.height > 0 && canvas.painted, 'canvas draws');
     assert.ok(completedResources.length > 0);
     assert.ok(completedResources.every(url => url.startsWith('bigtop://app/') || url.startsWith('data:') || url.startsWith('blob:')), `Nonlocal assets: ${completedResources}`);
     const state = () => evaluate(`(() => {
-      const g = window.bigtop;
-      return { phase: g.core.rules.phase, balls: g.core.rules.balls, active: g.core.physics.balls.length,
-        shot: g.core.rules.shotNumber, score: g.core.rules.shotScore, unlocked: g.sound.unlocked };
+      const { flow, sound } = window.bigtop;
+      return { phase: flow.phase, mode: flow.sim.flyer.mode, t: flow.sim.flyer.t, catches: flow.sim.catches,
+        nets: flow.sim.nets, score: flow.score, unlocked: sound.unlocked };
     })()`);
     await space();
-    await waitFor(async () => (await state()).phase === 'aim', 'Space starts free play');
-    const stock = (await state()).balls;
-    await space();
-    await waitFor(async () => (await state()).shot === 1 && (await state()).active > 0, 'real Space fires a physical ball');
-    // One press launches one ball and costs one stock ball in either mode.
-    assert.equal((await state()).balls, stock - 1);
-    assert.equal((await state()).unlocked, true);
-    await waitFor(async () => (await state()).score > 0, 'ball hits a peg');
-    const landscape = await screenshot('electron-smoke.png');
-    win.setContentSize(630, 1008);
-    await waitFor(() => evaluate("document.querySelector('#app').dataset.layout === 'portrait'"), 'portrait layout');
-    await pause(200);
-    const layout = await evaluate(`(() => {
-      const field = document.querySelector('#viewport').getBoundingClientRect();
-      const top = document.querySelector('.hud-top').getBoundingClientRect();
-      const bottom = document.querySelector('.hud-bottom').getBoundingClientRect();
-      return { fieldTop: field.top, fieldBottom: field.bottom, topBottom: top.bottom, bottomTop: bottom.top };
-    })()`);
-    assert.ok(layout.fieldTop >= layout.topBottom - 1 && layout.fieldBottom <= layout.bottomTop + 1, 'portrait HUD must not overlap the field');
-    const portrait = await screenshot('electron-smoke-portrait.png');
-    await waitFor(async () => (await state()).phase === 'aim', 'shot resolves and returns to aim');
+    await waitFor(async () => (await state()).phase === 'play', 'Space starts play');
+    // Hold to swing, let go to fly, hold again to catch: the seed-42 jump the capture script also uses.
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Space' });
+    await waitFor(async () => (await state()).mode === 'swing', 'holding Space swings');
+    await waitFor(async () => (await state()).t >= 0.86, 'swing builds', 10_000);
+    win.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Space' });
+    await waitFor(async () => (await state()).mode === 'fly', 'letting go flies');
+    await hold(1500);
+    const after = await state();
+    assert.ok(after.catches === 1 || after.nets === 2, `jump resolves into a catch or a net: ${JSON.stringify(after)}`);
+    assert.equal(after.unlocked, true);
+    const shot = await screenshot('electron-smoke.png');
     assert.deepEqual(failures, []);
-    console.log(`[electron-smoke] passed: WebGL draws, local assets, real Space start/fire, peg hit, audio unlock, shot resolution, tall portrait layout; screenshots=${landscape}, ${portrait}`);
+    console.log(`[electron-smoke] passed: canvas draws, local assets, real Space start/swing/release/catch (catches=${after.catches}, nets=${after.nets}), audio unlock; screenshot=${shot}`);
     app.quit();
   };
 }

@@ -38,10 +38,9 @@ export class View {
   private sx = (x: number) => this.offsetX + x * this.scale;
   private sy = (y: number) => this.canvas.height - (y - this.camY) * this.scale;
 
-  /** Bottom of the view for the current state: flyer about 40% up, never below the ring floor. */
+  /** Bottom of the view: flyer about 40% up, with the net always clear of the bottom HUD. */
   private cameraTarget(sim: Sim) {
-    const net = sim.flyer.mode === 'net' ? netHeight(sim) - 150 : Infinity;
-    return Math.max(0, Math.min(sim.flyer.y - this.viewH * 0.4, net));
+    return Math.min(sim.flyer.y - this.viewH * 0.4, netHeight(sim) - 260);
   }
 
   draw(flow: Flow, now: number, dt: number) {
