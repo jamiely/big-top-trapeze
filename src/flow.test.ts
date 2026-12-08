@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Credits, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS } from './flow';
+import { Credits, finaleTally, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS, TALLY_START } from './flow';
 import { DT, NETS, NET_SECONDS, type SimEvent } from './sim';
 
 /** Advance in 60 Hz frames, as the browser does. */
@@ -168,5 +168,24 @@ describe('golden-trapeze finale', () => {
     expect(flow.sim.flyer).toMatchObject({ mode: 'ready', bar: 0 });
     expect(flow.score).toBe(0);
     expect([flow.freeze, flow.slow, flow.inPhase]).toEqual([0, 0, 0]);
+  });
+});
+
+describe('finale tally', () => {
+  it('counts up line by line and lands exactly on the score, after the skip gate opens', () => {
+    const flow = toTop();
+    const sim = flow.sim;
+    expect(finaleTally(sim, 0)).toMatchObject({ total: 0, done: false, visible: 0 });
+    let last = 0;
+    for (let t = 0; t < 4; t += 0.05) {
+      const { total } = finaleTally(sim, t);
+      expect(total).toBeGreaterThanOrEqual(last);
+      last = total;
+    }
+    const end = finaleTally(sim, 4);
+    expect(end.done).toBe(true);
+    expect(end.total).toBe(flow.score);
+    expect(end.lines.map(l => l.shown)).toEqual(end.lines.map(l => l.value));
+    expect(TALLY_START).toBeLessThan(FINALE_SKIP); // counting is under way before a press can skip it
   });
 });

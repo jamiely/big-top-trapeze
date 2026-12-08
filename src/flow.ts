@@ -1,4 +1,4 @@
-import { createSim, score, setHeld, step, DT, TOP_BAR, type Sim, type SimEvent } from './sim';
+import { createSim, height, NET_BONUS, score, setHeld, step, DT, TOP_BAR, TOP_BONUS, type Sim, type SimEvent } from './sim';
 
 export type Phase = 'title' | 'play' | 'finale' | 'over';
 /** Game over ignores presses this long, so a held or frantic button does not skip the result. */
@@ -136,4 +136,29 @@ export class Flow {
     }
     return events;
   }
+}
+
+/** Finale tally: when it starts counting and how long each line takes, in finale seconds. */
+export const TALLY_START = 1.0;
+export const TALLY_LINE = 0.45;
+
+export interface TallyLine { label: string; value: number; shown: number }
+/** The score tally at `t` seconds into the finale: each line counts up in turn, then the total. */
+export function finaleTally(sim: Sim, t: number) {
+  const climb = score(sim) - sim.style - sim.bonus;
+  const lines: TallyLine[] = [
+    { label: `HEIGHT ${(height(sim) / 100).toFixed(1)} M`, value: climb, shown: 0 },
+    { label: 'STYLE', value: sim.style, shown: 0 },
+    { label: 'GOLDEN TRAPEZE', value: TOP_BONUS, shown: 0 },
+    { label: `NETS LEFT × ${sim.nets}`, value: NET_BONUS * sim.nets, shown: 0 },
+  ];
+  let total = 0;
+  lines.forEach((line, i) => {
+    const k = Math.max(0, Math.min(1, (t - TALLY_START - i * TALLY_LINE) / TALLY_LINE));
+    line.shown = Math.round(line.value * k / 10) * 10;
+    if (k >= 1) line.shown = line.value;
+    total += line.shown;
+  });
+  const done = t >= TALLY_START + lines.length * TALLY_LINE;
+  return { lines, total: done ? score(sim) : total, done, visible: lines.filter((_, i) => t >= TALLY_START + i * TALLY_LINE).length };
 }
