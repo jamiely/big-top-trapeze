@@ -4,7 +4,8 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
 // Run against npm run dev: node scripts/capture.mjs [url] [outdir] [width] [height]
-// Drives real Space presses on ?test&seed=42 and saves title, swing, flight, catch, net and game-over shots.
+// Drives real Space presses on ?test&seed=42 and saves title, swing, flight, catch, net and game-over shots,
+// then a near-miss catch and the golden-trapeze finale on a one-bar tent (?top=1).
 const origin = process.argv[2] ?? process.env.BIGTOP_URL ?? 'http://127.0.0.1:5173';
 const outdir = path.resolve(process.argv[3] ?? 'docs/media');
 const width = Number(process.argv[4] ?? 1050), height = Number(process.argv[5] ?? 1680);
@@ -36,15 +37,16 @@ try {
   await page.keyboard.down('Space');
   await until(() => window.bigtop.flow.sim.flyer.mode === 'swing' && window.bigtop.flow.sim.flyer.t > 0.5);
   await shot('swing');
-  // Release timing is measured from the start of the swing.
-  await until(() => window.bigtop.flow.sim.flyer.t >= 0.86);
+  // Release timing is measured from the start of the swing: two pumps, then a clean, close catch.
+  await until(() => window.bigtop.flow.sim.flyer.t >= 3.24);
   await page.keyboard.up('Space');
   await until(() => window.bigtop.flow.sim.flyer.t > 0.18);
   await shot('flight');
+  await until(() => window.bigtop.flow.sim.flyer.t > 0.2);
   await page.keyboard.down('Space');
   await until(() => window.bigtop.flow.sim.catches === 1 || window.bigtop.flow.sim.flyer.mode === 'net');
   assert.equal((await state()).catches, 1, 'the scripted jump catches bar 1');
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(90);
   await shot('catch');
 
   // Let go at once: too little speed, so the flyer drops into the net.
@@ -69,6 +71,45 @@ try {
   assert.deepEqual([fresh.nets, fresh.score, fresh.catches, fresh.mode], [3, 0, 0, 'ready']);
   await page.waitForTimeout(400);
   await shot('restart');
+
+  // Near miss: regrab at once, so the hands meet the bar at the very edge of reach (slow-mo, CLOSE ONE!).
+  await page.goto(`${origin}/?test&seed=42&top=2`);
+  await page.waitForFunction(() => window.bigtop?.flow);
+  await page.keyboard.press('Space');
+  await until(() => window.bigtop.flow.phase === 'play');
+  await page.keyboard.down('Space');
+  await until(() => window.bigtop.flow.sim.flyer.mode === 'swing');
+  await until(() => window.bigtop.flow.sim.flyer.t >= 0.86);
+  await page.keyboard.up('Space');
+  await page.keyboard.down('Space');
+  await until(() => window.bigtop.flow.sim.catches === 1 || window.bigtop.flow.sim.flyer.mode === 'net');
+  assert.equal((await state()).catches, 1, 'the near-miss jump catches bar 1');
+  assert.ok(await page.evaluate(() => window.bigtop.flow.slow > 0), 'an edge catch runs slow motion');
+  await page.waitForTimeout(120);
+  await shot('near-miss');
+  await page.keyboard.up('Space');
+
+  // Finale: a one-bar tent, so the scripted jump catches the golden trapeze.
+  await page.goto(`${origin}/?test&seed=42&top=1`);
+  await page.waitForFunction(() => window.bigtop?.flow);
+  await page.keyboard.press('Space');
+  await until(() => window.bigtop.flow.phase === 'play');
+  await page.keyboard.down('Space');
+  await until(() => window.bigtop.flow.sim.flyer.mode === 'swing');
+  await until(() => window.bigtop.flow.sim.flyer.t >= 0.86);
+  await page.keyboard.up('Space');
+  await until(() => window.bigtop.flow.sim.flyer.t > 0.25);
+  await page.keyboard.down('Space');
+  await until(() => window.bigtop.flow.phase === 'finale');
+  await page.keyboard.up('Space');
+  await until(() => window.bigtop.flow.inPhase > 0.47);
+  await shot('finale-stamp');
+  await until(() => window.bigtop.flow.inPhase > 3.4);
+  await shot('finale-tally');
+  await page.keyboard.press('Space');
+  await until(() => window.bigtop.flow.phase === 'over');
+  await page.waitForTimeout(300);
+  await shot('finale-over');
   assert.deepEqual(failures, []);
   console.log(`capture ${width}x${height}: ok, errors=0`);
 } finally { await browser.close(); }
