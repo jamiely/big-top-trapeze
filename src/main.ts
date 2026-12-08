@@ -1,7 +1,7 @@
 import { Credits, Flow } from './flow';
 import { View } from './render';
 import { Sound } from './sound';
-import { WORLD_W } from './sim';
+import { TOP_BAR, WORLD_W } from './sim';
 
 const params = new URLSearchParams(location.search);
 const requestedSeed = Number(params.get('seed'));
@@ -14,25 +14,37 @@ canvas.style.display = 'block';
 
 const credits = new Credits(params.get('credits') === '1', Number(localStorage.getItem('bigtop-credits')));
 // A fixed seed replays the same tent on every restart (captures, tests); otherwise each run is new.
-const flow = new Flow(seed, credits, !fixedSeed);
+// ?test&top=N puts the golden trapeze N bars up, so captures and tests can reach the finale quickly.
+const top = params.has('test') && Number(params.get('top')) >= 1 ? Number(params.get('top')) : TOP_BAR;
+const flow = new Flow(seed, credits, !fixedSeed, top);
 const view = new View(canvas);
 const sound = new Sound();
 addEventListener('resize', () => view.resize());
 
 const now = () => performance.now() / 1000;
+const GOLD_TEXT = '#f4c14a';
 const handle = (events: ReturnType<Flow['tick']>) => {
   const t = now();
   for (const e of events) {
-    if (e.type === 'release') sound.whoosh();
+    view.event(e, flow.sim, t);
+    if (e.type === 'release') sound.whoosh(e.speed);
     else if (e.type === 'pump') sound.pump();
     else if (e.type === 'catch') {
-      sound.catch(e.edge);
-      view.popup(e.edge ? `EDGE! +${e.style}` : 'CATCH!', e.x, e.y, e.edge ? '#f4c14a' : '#fff3d6', t);
-    } else if (e.type === 'net') sound.net();
+      sound.catch(e.edge, e.perfect, e.combo);
+      if (e.edge) view.popup(`CLOSE ONE! +${e.style}`, e.x, e.y, GOLD_TEXT, t, 50);
+      else if (e.perfect && e.combo > 1) view.popup(`PERFECT ×${e.combo} +${e.style}`, e.x, e.y, GOLD_TEXT, t, 44 + Math.min(e.combo, 6) * 3);
+      else view.popup(e.perfect ? 'PERFECT!' : 'CATCH!', e.x, e.y, '#fff3d6', t);
+    } else if (e.type === 'net') sound.net(e.near, e.netsLeft === 0);
+    else if (e.type === 'top') sound.finale();
     else if (e.type === 'over') sound.over();
   }
 };
-const press = (repeat: boolean) => { sound.unlock(); handle(flow.down(repeat)); };
+const press = (repeat: boolean) => {
+  sound.unlock();
+  const run = flow.run, phase = flow.phase;
+  handle(flow.down(repeat));
+  if (flow.run !== run || (phase === 'finale' && flow.phase !== 'finale')) sound.stopFinale();
+};
 const release = () => handle(flow.up());
 
 addEventListener('keydown', e => {
