@@ -9,6 +9,19 @@
 3. Press again in mid-air: if the hands are within reach of any bar, the flyer catches it and keeps its momentum on the new swing.
 4. No bar in reach when falling below the net: bounce, lose one of three nets, start again from the last bar caught.
 5. Height of the highest bar caught is the score; catches in the outer third of reach add 50–200 style points.
+6. Catch the golden trapeze (bar 20) at the top of the tent to clear it: +1000, plus 500 per net left.
+
+## Feel
+
+- Every catch freezes the world for 70 ms (hit-stop), dips the camera a little (the only camera motion; nothing shakes while idle), puffs chalk dust and squashes the flyer. Letting go stretches it.
+- **Perfect** catches (hands within 40% of reach) build a combo: each one in a row adds 25 × the combo (capped at ×8), and the chime climbs a pentatonic step.
+- **Close one** catches (outer third of reach) run the world at 30% speed for half a second, with a crowd "ooooh-AH".
+- A fall that passed within 1.6 × reach of a bar is a near miss: the net bounce adds a disappointed "ooooh" to the sad trombone.
+- The audience along the bottom jumps and waves after catches and slumps after misses.
+
+## Finale
+
+Catching the golden trapeze: fireworks rise from the bottom, a confetti storm, the audience grows and cheers, a giant BRAVO! stamps in with a zoom and a short shake, and the tally counts height, style, the golden-trapeze bonus and nets left into the total. An original calliope waltz in 3/4 plays over the crowd. Presses are ignored for 1.5 s, then skip to the result; it ends on its own after 8 s.
 
 ## Forgiveness
 
@@ -18,12 +31,13 @@
 
 ## Bars
 
-Generated lazily from the run seed, each 130–280 units above the previous one and 200–340 across, inside the tent walls.
+Generated lazily from the run seed up to the golden trapeze, each 130–280 units above the previous one and 200–340 across, inside the tent walls.
 
 - **Still** (from bar 1): small sway.
 - **Sway** (from bar 2, pink bar): large sway; time the catch with it.
 - **High** (from bar 4, gold ropes and star): a bigger gap up.
 - **Clown** (from bar 6): a clown on a unicycle rides the rigging point back and forth along a wire.
+- **Golden** (bar 20): haloed, ringed with stars, barely swaying.
 
 ## Look
 
@@ -31,4 +45,4 @@ Red-and-gold circus tent at night: dark red stripes, bunting with twinkling ligh
 
 ## Later milestones
 
-Juice and sound (milestone 2), high scores with three-letter initials (hold to lock about 0.35 s), attract mode, release builds.
+High scores with three-letter initials (hold to lock about 0.35 s), attract mode, release builds.
