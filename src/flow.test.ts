@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { Credits, finaleTally, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS, TALLY_START } from './flow';
-import { DT, NETS, NET_SECONDS, type SimEvent } from './sim';
+import { Credits, finaleTally, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS, TALLY_START, type FlowEvent } from './flow';
+import { DT, NETS, NET_SECONDS } from './sim';
 
 /** Advance in 60 Hz frames, as the browser does. */
-const wait = (flow: Flow, seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) flow.tick(1 / 60); };
+const wait = (flow: Flow, seconds: number) => {
+  const events: FlowEvent[] = [];
+  for (let t = 0; t < seconds; t += 1 / 60) events.push(...flow.tick(1 / 60));
+  return events;
+};
 /** Let go early and fall into the net; returns once the flyer is back on a bar or the run is over. */
 const miss = (flow: Flow) => {
   flow.down(); wait(flow, 0.3); flow.up();
@@ -72,7 +76,7 @@ describe('flow', () => {
 
 /** Seed 42 jump to bar 1 (as the capture script plays it); `regrab` sets how close the hands come. */
 const jump = (flow: Flow, regrab: number) => {
-  const events: SimEvent[] = [];
+  const events: FlowEvent[] = [];
   const tick = () => events.push(...flow.tick(DT));
   events.push(...flow.down());
   while (flow.sim.flyer.t < 0.86) tick();
@@ -137,14 +141,16 @@ describe('golden-trapeze finale', () => {
     expect(flow.phase).toBe('finale');
     wait(flow, 0.15);
     expect(flow.canSkipFinale).toBe(true);
-    flow.down(); flow.up();
+    expect(flow.down()).toContainEqual({ type: 'finale-end' });
+    flow.up();
     expect(flow.phase).toBe('over');
   });
 
-  it('the finale ends on its own, and the game-over lock still guards the restart', () => {
+  it('the finale timeout emits its end event, and the game-over lock still guards the restart', () => {
     const flow = toTop();
     flow.up();
-    wait(flow, FINALE_SECONDS + 0.1);
+    const events = wait(flow, FINALE_SECONDS + 0.1);
+    expect(events).toContainEqual({ type: 'finale-end' });
     expect(flow.phase).toBe('over');
     flow.down(); flow.up();
     expect(flow.phase).toBe('over');

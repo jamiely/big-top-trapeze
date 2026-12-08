@@ -1,6 +1,8 @@
 import { createSim, height, NET_BONUS, score, setHeld, step, DT, TOP_BAR, TOP_BONUS, type Sim, type SimEvent } from './sim';
 
 export type Phase = 'title' | 'play' | 'finale' | 'over';
+/** Flow-only events for transitions that need app-level effects. */
+export type FlowEvent = SimEvent | { type: 'finale-end' };
 /** Game over ignores presses this long, so a held or frantic button does not skip the result. */
 export const OVER_LOCK = 1.2;
 /** The world freezes this long on every catch, so the grab lands. */
@@ -60,22 +62,19 @@ export class Flow {
 
   get score() { return score(this.sim); }
 
-  /** Button pressed; `repeat` presses (key auto-repeat) are ignored. Returns sim events it caused. */
-  down(repeat = false): SimEvent[] {
+  /** Button pressed; `repeat` presses (key auto-repeat) are ignored. Returns events it caused. */
+  down(repeat = false): FlowEvent[] {
     if (repeat || this.button) return [];
     this.button = true;
     if (this.phase === 'play') return setHeld(this.sim, true);
-    if (this.phase === 'finale') {
-      if (this.canSkipFinale) this.endFinale();
-      return [];
-    }
+    if (this.phase === 'finale') return this.canSkipFinale ? [this.endFinale()] : [];
     if (this.phase === 'over' && this.clock - this.overAt < OVER_LOCK) return [];
     if (!this.credits.spend()) return [];
     this.start();
     return [];
   }
 
-  up(): SimEvent[] {
+  up(): FlowEvent[] {
     this.button = false;
     return this.phase === 'play' ? setHeld(this.sim, false) : [];
   }
@@ -95,20 +94,21 @@ export class Flow {
     this.phaseAt = this.clock;
   }
 
-  private endFinale() {
+  private endFinale(): FlowEvent {
     this.setPhase('over');
     this.overAt = this.clock;
+    return { type: 'finale-end' };
   }
 
-  tick(seconds: number): SimEvent[] {
-    const events: SimEvent[] = [];
+  tick(seconds: number): FlowEvent[] {
+    const events: FlowEvent[] = [];
     if (this.phase === 'title') return events;
     this.accumulator = Math.min(this.accumulator + seconds, 0.25);
     while (this.accumulator >= DT) {
       this.accumulator -= DT;
       this.clock += DT;
       if (this.phase === 'finale') {
-        if (this.inPhase >= FINALE_SECONDS) this.endFinale();
+        if (this.inPhase >= FINALE_SECONDS) events.push(this.endFinale());
         continue;
       }
       if (this.phase === 'over') continue;
@@ -119,10 +119,10 @@ export class Flow {
         dt = DT * (SLOW_SCALE + (1 - SLOW_SCALE) * (1 - this.slow / SLOW_SECONDS) ** 2);
         this.slow = Math.max(0, this.slow - DT);
       }
-      const from = events.length;
-      step(this.sim, dt, events);
-      for (let i = from; i < events.length; i++) {
-        const e = events[i]!;
+      const simEvents: SimEvent[] = [];
+      step(this.sim, dt, simEvents);
+      events.push(...simEvents);
+      for (const e of simEvents) {
         if (e.type === 'catch') {
           this.freeze = HIT_STOP;
           if (e.edge) this.slow = SLOW_SECONDS;

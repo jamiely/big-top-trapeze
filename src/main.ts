@@ -26,6 +26,7 @@ const GOLD_TEXT = '#f4c14a';
 const handle = (events: ReturnType<Flow['tick']>) => {
   const t = now();
   for (const e of events) {
+    if (e.type === 'finale-end') { sound.stopFinale(); continue; }
     view.event(e, flow.sim, t);
     if (e.type === 'release') sound.whoosh(e.speed);
     else if (e.type === 'pump') sound.pump();
@@ -41,9 +42,9 @@ const handle = (events: ReturnType<Flow['tick']>) => {
 };
 const press = (repeat: boolean) => {
   sound.unlock();
-  const run = flow.run, phase = flow.phase;
+  const run = flow.run;
   handle(flow.down(repeat));
-  if (flow.run !== run || (phase === 'finale' && flow.phase !== 'finale')) sound.stopFinale();
+  if (flow.run !== run) sound.stopFinale();
 };
 const release = () => handle(flow.up());
 

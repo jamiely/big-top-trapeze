@@ -26,8 +26,9 @@ export class Sound {
   private ctx: AudioContext | null = null;
   private bus: GainNode | null = null;
   private noise: AudioBuffer | null = null;
-  private music: GainNode | null = null;
-  private crowdBed: { gain: GainNode; src: AudioBufferSourceNode } | null = null;
+  /** Nodes scheduled for the finale; they must not outlive the finale screen. */
+  private finaleSources = new Set<AudioScheduledSourceNode>();
+  private finaleNodes = new Set<AudioNode>();
   muted = false;
   get unlocked() { return this.ctx?.state === 'running'; }
 
@@ -52,7 +53,22 @@ export class Sound {
     return ctx && this.bus && !this.muted && ctx.state === 'running' ? ctx : null;
   }
 
-  private tone(freq: number, to: number, seconds: number, type: OscillatorType, gain = 0.18, delay = 0, out?: AudioNode) {
+  /** Disconnect a finite graph once its source has played, rather than retaining it in the audio graph. */
+  private oneShot(source: AudioScheduledSourceNode, nodes: AudioNode[], finale = false) {
+    if (finale) {
+      this.finaleSources.add(source);
+      for (const node of nodes) this.finaleNodes.add(node);
+    }
+    source.onended = () => {
+      for (const node of nodes) node.disconnect();
+      if (finale) {
+        this.finaleSources.delete(source);
+        for (const node of nodes) this.finaleNodes.delete(node);
+      }
+    };
+  }
+
+  private tone(freq: number, to: number, seconds: number, type: OscillatorType, gain = 0.18, delay = 0, finale = false) {
     const ctx = this.live;
     if (!ctx) return;
     const t = ctx.currentTime + delay;
@@ -63,12 +79,13 @@ export class Sound {
     amp.gain.setValueAtTime(0.0001, t);
     amp.gain.exponentialRampToValueAtTime(gain, t + 0.006);
     amp.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
-    osc.connect(amp).connect(out ?? this.bus!);
+    osc.connect(amp).connect(this.bus!);
+    this.oneShot(osc, [osc, amp], finale);
     osc.start(t); osc.stop(t + seconds + 0.02);
   }
 
   /** Filtered noise burst; the filter sweeps from `from` to `to` Hz. */
-  private hiss(seconds: number, from: number, to: number, gain: number, delay = 0, q = 1, type: BiquadFilterType = 'bandpass', attack = 0.005) {
+  private hiss(seconds: number, from: number, to: number, gain: number, delay = 0, q = 1, type: BiquadFilterType = 'bandpass', attack = 0.005, finale = false) {
     const ctx = this.live;
     if (!ctx) return;
     const t = ctx.currentTime + delay;
@@ -82,16 +99,17 @@ export class Sound {
     amp.gain.exponentialRampToValueAtTime(gain, t + attack);
     amp.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
     src.connect(filter).connect(amp).connect(this.bus!);
+    this.oneShot(src, [src, filter, amp], finale);
     src.start(t, Math.random()); src.stop(t + seconds + 0.02);
   }
 
   /** A few people clapping: short bright noise bursts at loose times. */
-  private claps(count: number, spread: number, gain: number, delay = 0) {
-    for (let i = 0; i < count; i++) this.hiss(0.05, 2200 * vary(0.3), 1200, gain * vary(0.3), delay + Math.random() * spread, 1.4, 'bandpass', 0.002);
+  private claps(count: number, spread: number, gain: number, delay = 0, finale = false) {
+    for (let i = 0; i < count; i++) this.hiss(0.05, 2200 * vary(0.3), 1200, gain * vary(0.3), delay + Math.random() * spread, 1.4, 'bandpass', 0.002, finale);
   }
 
   /** Crowd voices: detuned buzzy voices through a vowel filter; `vowel` moves the formant from "oo" to "ah". */
-  private crowdVoice(seconds: number, pitch: number[], vowel: number[], gain: number, delay = 0) {
+  private crowdVoice(seconds: number, pitch: number[], vowel: number[], gain: number, delay = 0, finale = false) {
     const ctx = this.live;
     if (!ctx) return;
     const t = ctx.currentTime + delay;
@@ -106,6 +124,19 @@ export class Sound {
     amp.gain.linearRampToValueAtTime(gain, t + seconds * 0.3);
     amp.gain.linearRampToValueAtTime(0.0001, t + seconds);
     formant.connect(amp).connect(this.bus!);
+    if (finale) {
+      this.finaleNodes.add(formant);
+      this.finaleNodes.add(amp);
+    }
+    let remaining = 7;
+    const finish = () => {
+      if (--remaining !== 0) return;
+      formant.disconnect(); amp.disconnect();
+      if (finale) {
+        this.finaleNodes.delete(formant);
+        this.finaleNodes.delete(amp);
+      }
+    };
     for (let v = 0; v < 7; v++) {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
@@ -116,6 +147,18 @@ export class Sound {
         else osc.frequency.linearRampToValueAtTime(p * k, at);
       });
       osc.connect(formant);
+      if (finale) {
+        this.finaleSources.add(osc);
+        this.finaleNodes.add(osc);
+      }
+      osc.onended = () => {
+        osc.disconnect();
+        if (finale) {
+          this.finaleSources.delete(osc);
+          this.finaleNodes.delete(osc);
+        }
+        finish();
+      };
       osc.start(t + Math.random() * 0.06); osc.stop(t + seconds + 0.05);
     }
   }
@@ -149,6 +192,8 @@ export class Sound {
       amp.gain.exponentialRampToValueAtTime(0.09, t + 0.04);
       amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
       osc.connect(filter).connect(amp).connect(this.bus!);
+      this.oneShot(osc, [osc, lfo, depth, filter, amp]);
+      lfo.onended = () => lfo.disconnect();
       osc.start(t); lfo.start(t); osc.stop(t + 0.3); lfo.stop(t + 0.3);
     }
     this.claps(edge ? 14 : 6 + Math.min(combo, 6) * 2, 0.35, 0.12, 0.08);
@@ -178,6 +223,7 @@ export class Sound {
     amp.gain.setValueAtTime(0.5, t);
     amp.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
     osc.connect(amp).connect(this.bus!);
+    this.oneShot(osc, [osc, amp]);
     osc.start(t); osc.stop(t + 0.55);
     this.hiss(0.18, 400, 120, 0.25, 0, 0.8, 'lowpass');
     if (near) this.crowdVoice(1.2, [210, 190, 150], [380, 360, 330], 0.1, 0.05);
@@ -186,13 +232,16 @@ export class Sound {
     notes.forEach((n, i) => {
       const at = t + 0.35 + i * 0.32, long = i === notes.length - 1, dur = long ? 0.9 : 0.28;
       const brass = ctx.createOscillator(), mute = ctx.createBiquadFilter(), g = ctx.createGain();
+      let lfo: OscillatorNode | undefined, depth: GainNode | undefined;
       brass.type = 'sawtooth';
       brass.frequency.setValueAtTime(midi(n - 12), at);
       if (long) {
-        const lfo = ctx.createOscillator(), depth = ctx.createGain();
-        lfo.frequency.value = 5.5; depth.gain.value = 6;
-        lfo.connect(depth).connect(brass.frequency);
-        lfo.start(at); lfo.stop(at + dur + 0.05);
+        const vibrato = ctx.createOscillator(), vibratoDepth = ctx.createGain();
+        lfo = vibrato; depth = vibratoDepth;
+        vibrato.frequency.value = 5.5; vibratoDepth.gain.value = 6;
+        vibrato.connect(vibratoDepth).connect(brass.frequency);
+        vibrato.onended = () => vibrato.disconnect();
+        vibrato.start(at); vibrato.stop(at + dur + 0.05);
         brass.frequency.linearRampToValueAtTime(midi(n - 13), at + dur);
       }
       mute.type = 'lowpass'; mute.Q.value = 6;
@@ -204,6 +253,7 @@ export class Sound {
       g.gain.setValueAtTime(0.12, at + dur - 0.06);
       g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
       brass.connect(mute).connect(g).connect(this.bus!);
+      this.oneShot(brass, [brass, mute, g, ...(lfo && depth ? [lfo, depth] : [])]);
       brass.start(at); brass.stop(at + dur + 0.05);
     });
   }
@@ -218,9 +268,9 @@ export class Sound {
   stamp() { this.tone(110, 40, 0.35, 'sine', 0.8); this.hiss(0.3, 3000, 400, 0.35, 0, 0.7, 'lowpass'); this.claps(20, 0.4, 0.14, 0.05); }
 
   /** One firework: a thump, a crackling burst. */
-  firework(delay = 0) {
-    this.hiss(0.25, 1500, 200, 0.18, delay + 0.25, 0.7, 'lowpass');
-    for (let i = 0; i < 6; i++) this.hiss(0.03, 4000 * vary(0.3), 3000, 0.05, delay + 0.3 + Math.random() * 0.5, 2, 'bandpass', 0.001);
+  firework(delay = 0, finale = false) {
+    this.hiss(0.25, 1500, 200, 0.18, delay + 0.25, 0.7, 'lowpass', 0.005, finale);
+    for (let i = 0; i < 6; i++) this.hiss(0.03, 4000 * vary(0.3), 3000, 0.05, delay + 0.3 + Math.random() * 0.5, 2, 'bandpass', 0.001, finale);
   }
 
   /** Golden trapeze: a held crowd roar with whistles and claps, fireworks, and the calliope waltz. */
@@ -238,13 +288,13 @@ export class Sound {
     gain.gain.linearRampToValueAtTime(0.07, t + 4);
     gain.gain.linearRampToValueAtTime(0.0001, t + 9);
     src.connect(filter).connect(gain).connect(this.bus!);
+    this.oneShot(src, [src, filter, gain], true);
     src.start(t); src.stop(t + 9.1);
-    this.crowdBed = { gain, src };
-    this.crowdVoice(2.5, [230, 330, 300], [600, 1000, 900], 0.1);
-    this.crowdVoice(2, [180, 260], [700, 1100], 0.07, 1.6);
-    for (let i = 0; i < 4; i++) this.tone(1800 * vary(0.1), 2600 * vary(0.1), 0.35, 'sine', 0.05, 0.3 + i * 0.7 + Math.random() * 0.3);
-    for (let s = 0; s < 6; s++) this.claps(10, 0.6, 0.1, s * 0.6);
-    for (let i = 0; i < 10; i++) this.firework(i * 0.45 + Math.random() * 0.2);
+    this.crowdVoice(2.5, [230, 330, 300], [600, 1000, 900], 0.1, 0, true);
+    this.crowdVoice(2, [180, 260], [700, 1100], 0.07, 1.6, true);
+    for (let i = 0; i < 4; i++) this.tone(1800 * vary(0.1), 2600 * vary(0.1), 0.35, 'sine', 0.05, 0.3 + i * 0.7 + Math.random() * 0.3, true);
+    for (let s = 0; s < 6; s++) this.claps(10, 0.6, 0.1, s * 0.6, true);
+    for (let i = 0; i < 10; i++) this.firework(i * 0.45 + Math.random() * 0.2, true);
     this.waltz(t + 0.5);
   }
 
@@ -254,7 +304,7 @@ export class Sound {
     const music = ctx.createGain();
     music.gain.value = 0.5;
     music.connect(this.bus!);
-    this.music = music;
+    this.finaleNodes.add(music);
     const pipe = (n: number, at: number, dur: number, gain: number, breathy: boolean) => {
       const f = midi(n);
       const env = ctx.createGain();
@@ -267,19 +317,48 @@ export class Sound {
       const lfo = ctx.createOscillator(), depth = ctx.createGain();
       lfo.frequency.value = 6.2; depth.gain.value = f * 0.008;
       lfo.connect(depth);
+      this.finaleSources.add(lfo);
+      this.finaleNodes.add(lfo);
+      this.finaleNodes.add(depth);
+      this.finaleNodes.add(env);
+      lfo.onended = () => {
+        lfo.disconnect();
+        this.finaleSources.delete(lfo);
+        this.finaleNodes.delete(lfo);
+      };
       const voices: [OscillatorType, number, number][] = breathy
         ? [['sine', 1, 1], ['triangle', 2, 0.35], ['sine', 3, 0.12]]
         : [['square', 1, 0.5], ['sawtooth', 0.5, 0.3]];
+      let remaining = voices.length;
+      const finish = () => {
+        if (--remaining !== 0) return;
+        env.disconnect(); depth.disconnect();
+        this.finaleNodes.delete(env);
+        this.finaleNodes.delete(depth);
+      };
       for (const [type, mult, level] of voices) {
         const osc = ctx.createOscillator(), g = ctx.createGain();
+        let lp: BiquadFilterNode | undefined;
         osc.type = type; osc.frequency.value = f * mult; g.gain.value = level;
         depth.connect(osc.frequency);
         if (!breathy) {
-          const lp = ctx.createBiquadFilter();
+          lp = ctx.createBiquadFilter();
           lp.type = 'lowpass'; lp.frequency.value = 1400;
           osc.connect(lp).connect(g);
         } else osc.connect(g);
         g.connect(env);
+        this.finaleSources.add(osc);
+        this.finaleNodes.add(osc);
+        this.finaleNodes.add(g);
+        if (lp) this.finaleNodes.add(lp);
+        osc.onended = () => {
+          osc.disconnect(); g.disconnect(); lp?.disconnect();
+          this.finaleSources.delete(osc);
+          this.finaleNodes.delete(osc);
+          this.finaleNodes.delete(g);
+          if (lp) this.finaleNodes.delete(lp);
+          finish();
+        };
         osc.start(at); osc.stop(at + dur + 0.05);
       }
       lfo.start(at); lfo.stop(at + dur + 0.05);
@@ -301,17 +380,18 @@ export class Sound {
     pipe(41, at, WALTZ_BEAT * 3, 0.22, false);
   }
 
-  /** A new run silences the celebration. */
+  /** A new run or finale end stops and disconnects every scheduled celebration node. */
   stopFinale() {
     const ctx = this.ctx;
     if (!ctx) return;
-    const t = ctx.currentTime;
-    if (this.music) { this.music.gain.cancelScheduledValues(t); this.music.gain.setTargetAtTime(0, t, 0.08); this.music = null; }
-    if (this.crowdBed) {
-      this.crowdBed.gain.gain.cancelScheduledValues(t);
-      this.crowdBed.gain.gain.setTargetAtTime(0, t, 0.1);
-      this.crowdBed.src.stop(t + 0.6);
-      this.crowdBed = null;
+    const sources = [...this.finaleSources];
+    const nodes = [...this.finaleNodes];
+    this.finaleSources.clear();
+    this.finaleNodes.clear();
+    for (const source of sources) {
+      source.onended = null;
+      try { source.stop(ctx.currentTime); } catch { /* source already ended */ }
     }
+    for (const node of nodes) node.disconnect();
   }
 }
