@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
-  amplitude, barHands, catchable, createSim, DT, ensureBars, guidePath, NETS, NET_SECONDS, REACH, restHeight, score,
-  setHeld, showGuide, step, type Sim, type SimEvent,
+  amplitude, barHands, catchable, COMBO_BONUS, createSim, DT, ensureBars, guidePath, NEAR_MISS, NET_BONUS, NETS,
+  NET_SECONDS, PERFECT_REACH, REACH, restHeight, score, setHeld, showGuide, step, TOP_BAR, TOP_BONUS,
+  type Sim, type SimEvent,
 } from './sim';
 
 const run = (sim: Sim, seconds: number, events: SimEvent[] = []) => {
@@ -58,7 +59,15 @@ describe('bar generation', () => {
         expect(bar.ax + bar.ride).toBeLessThanOrEqual(1050 - 190);
       }
     }
-    expect([...kinds].sort()).toEqual(['clown', 'high', 'still', 'sway']);
+    expect([...kinds].sort()).toEqual(['clown', 'golden', 'high', 'still', 'sway']);
+  });
+
+  it('ends at the golden trapeze: one golden bar, the last one, at TOP_BAR', () => {
+    const s = createSim(3);
+    ensureBars(s, 100);
+    expect(s.bars.length).toBe(TOP_BAR + 1);
+    expect(s.bars.filter(b => b.kind === 'golden').map(b => b.index)).toEqual([TOP_BAR]);
+    expect(s.bars[TOP_BAR]!.ride).toBe(0);
   });
 });
 
@@ -152,6 +161,76 @@ describe('catch and miss', () => {
   });
 });
 
+/** First release-then-regrab outcome for a one-bar tent, seed 42 (the scripted capture jump). */
+function capture(regrab: number, top = 1) {
+  const sim = createSim(42, top);
+  const events: SimEvent[] = [];
+  setHeld(sim, true, events); run(sim, 0.86, events); setHeld(sim, false, events); run(sim, regrab, events);
+  setHeld(sim, true, events);
+  for (let t = 0; t < 4 && !events.some(e => e.type === 'catch' || e.type === 'net'); t += DT) step(sim, DT, events);
+  return { sim, events, result: events.find(e => e.type === 'catch' || e.type === 'net')! };
+}
+
+describe('near misses and combos', () => {
+  it('a catch at the outer reach is an edge (near-miss) catch; a close one is perfect', () => {
+    const edge = capture(0.05).result, centre = capture(0.25).result;
+    expect(edge).toMatchObject({ type: 'catch', edge: true, perfect: false, combo: 0 });
+    expect(centre).toMatchObject({ type: 'catch', edge: false });
+    expect(PERFECT_REACH).toBeLessThan(0.65);
+  });
+
+  it('a fall that passed within NEAR_MISS of a bar is a near miss; a hopeless one is not', () => {
+    const near = capture(0.6).result;
+    expect(near).toMatchObject({ type: 'net', near: true });
+    const sim = createSim(5);
+    const events: SimEvent[] = [];
+    setHeld(sim, true, events); run(sim, 0.3, events); setHeld(sim, false, events); run(sim, 3, events);
+    const net = events.find(e => e.type === 'net');
+    expect(net).toMatchObject({ type: 'net', near: false });
+    expect(sim.closest).toBeGreaterThan(NEAR_MISS);
+  });
+
+  it('consecutive perfect catches build a combo that adds a rising bonus; a miss resets it', () => {
+    let sim = createSim(2026);
+    const combos: number[] = [];
+    let total = 0;
+    for (let n = 0; n < 12 && combos.length < 3; n++) {
+      const from = sim.flyer.bar;
+      let found: { trial: Sim; e: SimEvent } | null = null;
+      for (let swing = 1; swing < 9 && !found; swing += 0.02) {
+        for (let regrab = 0.05; regrab < 0.8 && !found; regrab += 0.05) {
+          const trial = clone(sim);
+          const e = attempt(trial, swing, regrab);
+          if (e?.type === 'catch' && e.bar > from && e.perfect) found = { trial, e };
+        }
+      }
+      if (!found) break;
+      sim = found.trial;
+      const e = found.e;
+      if (e.type === 'catch') { combos.push(e.combo); total += e.style; }
+      setHeld(sim, true); run(sim, 0.01);
+    }
+    expect(combos).toEqual([1, 2, 3]);
+    expect(total).toBe(COMBO_BONUS * 2 + COMBO_BONUS * 3);
+    expect(sim.combo).toBe(3);
+    setHeld(sim, false); run(sim, 4);
+    expect(sim.flyer.mode === 'net' || sim.flyer.mode === 'ready').toBe(true);
+    expect(sim.combo).toBe(0);
+    expect(sim.bestCombo).toBe(3);
+  });
+});
+
+describe('golden trapeze', () => {
+  it('catching it clears the tent: the run ends with a bonus per net left', () => {
+    const { sim, events } = capture(0.25);
+    expect(events.map(e => e.type).filter(t => t === 'catch' || t === 'top')).toEqual(['catch', 'top']);
+    expect(events.at(-1)).toEqual({ type: 'top', bonus: TOP_BONUS + NET_BONUS * NETS });
+    expect(sim.cleared).toBe(true);
+    expect(sim.over).toBe(true);
+    expect(score(sim)).toBeGreaterThanOrEqual(TOP_BONUS + NET_BONUS * NETS);
+  });
+});
+
 describe('fairness', () => {
   it.each([1, 42, 2026])('seed %i: a bot can climb the first 12 bars', seed => {
     let sim = createSim(seed);
@@ -164,6 +243,17 @@ describe('fairness', () => {
       run(sim, 0.01);
     }
     expect(sim.flyer.bar).toBeGreaterThanOrEqual(12);
+  });
+
+  it('a bot can reach the golden trapeze', () => {
+    let sim = createSim(42);
+    while (!sim.cleared) {
+      const jump = bestJump(sim);
+      expect(jump, `stuck on bar ${sim.flyer.bar}`).not.toBeNull();
+      sim = jump!.trial;
+      if (!sim.cleared) { setHeld(sim, true); run(sim, 0.01); }
+    }
+    expect(sim.flyer.bar).toBe(TOP_BAR);
   });
 });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { Credits, Flow, OVER_LOCK } from './flow';
-import { NETS, NET_SECONDS } from './sim';
+import { Credits, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS } from './flow';
+import { DT, NETS, NET_SECONDS, type SimEvent } from './sim';
 
 /** Advance in 60 Hz frames, as the browser does. */
 const wait = (flow: Flow, seconds: number) => { for (let t = 0; t < seconds; t += 1 / 60) flow.tick(1 / 60); };
@@ -67,5 +67,106 @@ describe('flow', () => {
     flow.down();
     expect(flow.phase).toBe('play');
     expect(credits.balance).toBe(0);
+  });
+});
+
+/** Seed 42 jump to bar 1 (as the capture script plays it); `regrab` sets how close the hands come. */
+const jump = (flow: Flow, regrab: number) => {
+  const events: SimEvent[] = [];
+  const tick = () => events.push(...flow.tick(DT));
+  events.push(...flow.down());
+  while (flow.sim.flyer.t < 0.86) tick();
+  events.push(...flow.up());
+  for (let t = 0; t < regrab; t += DT) tick();
+  events.push(...flow.down());
+  while (!events.some(e => e.type === 'catch' || e.type === 'net')) tick();
+  return events;
+};
+/** A flow whose tent is one bar tall: the first catch is the golden trapeze. */
+const toTop = () => {
+  const flow = new Flow(42, new Credits(false), false, 1);
+  flow.down(); flow.up();
+  jump(flow, 0.25);
+  return flow;
+};
+
+describe('juice timing', () => {
+  it('a catch freezes the world for HIT_STOP, then play resumes', () => {
+    const flow = new Flow(42, new Credits(false), false, 2);
+    flow.down(); flow.up();
+    jump(flow, 0.25);
+    expect(flow.sim.catches).toBe(1);
+    expect(flow.freeze).toBeCloseTo(HIT_STOP, 5);
+    const time = flow.sim.time;
+    for (let t = 0; t < HIT_STOP - DT; t += DT) flow.tick(DT);
+    expect(flow.sim.time).toBe(time);
+    flow.tick(DT * 3);
+    expect(flow.freeze).toBe(0);
+    expect(flow.sim.time).toBeGreaterThan(time);
+  });
+
+  it('a near-miss catch at the edge of reach adds slow motion that runs out', () => {
+    const flow = new Flow(42, new Credits(false), false);
+    flow.down(); flow.up();
+    const events = jump(flow, 0.05);
+    expect(events.find(e => e.type === 'catch')).toMatchObject({ edge: true });
+    expect(flow.slow).toBe(SLOW_SECONDS);
+    wait(flow, HIT_STOP + 0.01);
+    const before = flow.sim.time;
+    flow.tick(0.1);
+    expect(flow.sim.time - before).toBeLessThan(0.06); // running slow
+    wait(flow, SLOW_SECONDS);
+    expect(flow.slow).toBe(0);
+    const later = flow.sim.time;
+    flow.tick(0.1);
+    expect(flow.sim.time - later).toBeCloseTo(0.1, 1);
+  });
+});
+
+describe('golden-trapeze finale', () => {
+  it('catching the top bar starts the finale; presses are ignored until FINALE_SKIP', () => {
+    const flow = toTop();
+    expect(flow.phase).toBe('finale');
+    expect(flow.slow).toBe(0); // a clean catch is not a near miss
+    expect(flow.sim.cleared).toBe(true);
+    expect(flow.best).toBe(flow.score);
+    flow.up();
+    wait(flow, FINALE_SKIP - 0.1);
+    expect(flow.canSkipFinale).toBe(false);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('finale');
+    wait(flow, 0.15);
+    expect(flow.canSkipFinale).toBe(true);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('over');
+  });
+
+  it('the finale ends on its own, and the game-over lock still guards the restart', () => {
+    const flow = toTop();
+    flow.up();
+    wait(flow, FINALE_SECONDS + 0.1);
+    expect(flow.phase).toBe('over');
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('over');
+    wait(flow, OVER_LOCK);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('play');
+  });
+
+  it('play again after the finale starts fresh: no effects, bonus or cleared tent carried over', () => {
+    const flow = toTop();
+    const cleared = flow.sim;
+    flow.up();
+    wait(flow, FINALE_SKIP + 0.1);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('over');
+    wait(flow, OVER_LOCK + 0.05);
+    flow.down(); flow.up();
+    expect(flow.phase).toBe('play');
+    expect(flow.sim).not.toBe(cleared);
+    expect(flow.sim).toMatchObject({ cleared: false, over: false, bonus: 0, combo: 0, catches: 0, nets: NETS });
+    expect(flow.sim.flyer).toMatchObject({ mode: 'ready', bar: 0 });
+    expect(flow.score).toBe(0);
+    expect([flow.freeze, flow.slow, flow.inPhase]).toEqual([0, 0, 0]);
   });
 });

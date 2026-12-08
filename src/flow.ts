@@ -1,8 +1,16 @@
-import { createSim, score, setHeld, step, DT, type Sim, type SimEvent } from './sim';
+import { createSim, score, setHeld, step, DT, TOP_BAR, type Sim, type SimEvent } from './sim';
 
-export type Phase = 'title' | 'play' | 'over';
+export type Phase = 'title' | 'play' | 'finale' | 'over';
 /** Game over ignores presses this long, so a held or frantic button does not skip the result. */
 export const OVER_LOCK = 1.2;
+/** The world freezes this long on every catch, so the grab lands. */
+export const HIT_STOP = 0.07;
+/** After a near-miss catch at the edge of reach the world runs slow for a moment. */
+export const SLOW_SECONDS = 0.5;
+export const SLOW_SCALE = 0.3;
+/** The golden-trapeze celebration: skippable after FINALE_SKIP, over on its own after FINALE_SECONDS. */
+export const FINALE_SKIP = 1.5;
+export const FINALE_SECONDS = 8;
 
 export class Credits {
   private held = false;
@@ -30,13 +38,25 @@ export class Flow {
   sim: Sim;
   run = 0;
   best = 0;
+  /** Seconds of play-flow time, running in every phase but the title; effects key off it. */
+  clock = 0;
+  /** When the current phase began, on `clock`. */
+  phaseAt = 0;
+  /** Hit-stop seconds left; the sim does not step while frozen. */
+  freeze = 0;
+  /** Slow-motion seconds left. */
+  slow = 0;
   private overAt = 0;
   private accumulator = 0;
   private button = false;
 
-  constructor(readonly seed: number, readonly credits = new Credits(false), private reseed = true) {
-    this.sim = createSim(seed);
+  constructor(readonly seed: number, readonly credits = new Credits(false), private reseed = true, readonly top = TOP_BAR) {
+    this.sim = createSim(seed, top);
   }
+
+  /** Seconds since the current phase began. */
+  get inPhase() { return this.clock - this.phaseAt; }
+  get canSkipFinale() { return this.phase === 'finale' && this.inPhase >= FINALE_SKIP; }
 
   get score() { return score(this.sim); }
 
@@ -45,7 +65,11 @@ export class Flow {
     if (repeat || this.button) return [];
     this.button = true;
     if (this.phase === 'play') return setHeld(this.sim, true);
-    if (this.phase === 'over' && this.sim.time - this.overAt < OVER_LOCK) return [];
+    if (this.phase === 'finale') {
+      if (this.canSkipFinale) this.endFinale();
+      return [];
+    }
+    if (this.phase === 'over' && this.clock - this.overAt < OVER_LOCK) return [];
     if (!this.credits.spend()) return [];
     this.start();
     return [];
@@ -56,12 +80,24 @@ export class Flow {
     return this.phase === 'play' ? setHeld(this.sim, false) : [];
   }
 
-  /** A fresh run: new bars, full nets, zero score, flyer back on the first bar. */
+  /** A fresh run: new bars, full nets, zero score, flyer back on the first bar, no effects carried over. */
   start() {
     this.run++;
-    this.sim = createSim(this.reseed ? (this.seed + this.run * 7919) >>> 0 : this.seed);
-    this.phase = 'play';
+    this.sim = createSim(this.reseed ? (this.seed + this.run * 7919) >>> 0 : this.seed, this.top);
+    this.setPhase('play');
     this.accumulator = 0;
+    this.freeze = 0;
+    this.slow = 0;
+  }
+
+  private setPhase(phase: Phase) {
+    this.phase = phase;
+    this.phaseAt = this.clock;
+  }
+
+  private endFinale() {
+    this.setPhase('over');
+    this.overAt = this.clock;
   }
 
   tick(seconds: number): SimEvent[] {
@@ -70,12 +106,32 @@ export class Flow {
     this.accumulator = Math.min(this.accumulator + seconds, 0.25);
     while (this.accumulator >= DT) {
       this.accumulator -= DT;
-      if (this.phase === 'over') { this.sim.time += DT; continue; }
-      step(this.sim, DT, events);
+      this.clock += DT;
+      if (this.phase === 'finale') {
+        if (this.inPhase >= FINALE_SECONDS) this.endFinale();
+        continue;
+      }
+      if (this.phase === 'over') continue;
+      if (this.freeze > 0) { this.freeze = Math.max(0, this.freeze - DT); continue; }
+      // Slow motion steps the sim with a smaller dt; it eases back to full speed as it runs out.
+      let dt = DT;
+      if (this.slow > 0) {
+        dt = DT * (SLOW_SCALE + (1 - SLOW_SCALE) * (1 - this.slow / SLOW_SECONDS) ** 2);
+        this.slow = Math.max(0, this.slow - DT);
+      }
+      const from = events.length;
+      step(this.sim, dt, events);
+      for (let i = from; i < events.length; i++) {
+        const e = events[i]!;
+        if (e.type === 'catch') {
+          this.freeze = HIT_STOP;
+          if (e.edge) this.slow = SLOW_SECONDS;
+        }
+      }
       if (this.sim.over) {
-        this.phase = 'over';
-        this.overAt = this.sim.time;
         this.best = Math.max(this.best, this.score);
+        if (this.sim.cleared) this.setPhase('finale');
+        else { this.setPhase('over'); this.overAt = this.clock; }
       }
     }
     return events;

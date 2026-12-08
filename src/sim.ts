@@ -15,9 +15,16 @@ export const NET_DROP = 460; // the net hangs this far below the last bar caught
 export const NETS = 3;
 export const GUIDE_JUMPS = 3; // the dotted path shows until this many catches
 export const NET_SECONDS = 1.4;
+export const PERFECT_REACH = 0.4; // catches this close to the bar are perfect and build the combo
+export const NEAR_MISS = REACH * 1.6; // a fall that passed this close to a bar is a near miss
+export const COMBO_BONUS = 25; // per step of the combo, on each perfect catch
+export const COMBO_CAP = 8;
+export const TOP_BAR = 20; // the golden trapeze at the top of the tent
+export const TOP_BONUS = 1000;
+export const NET_BONUS = 500; // per net left when the top is reached
 const SELF_CATCH_DELAY = 0.4;
 
-export type BarKind = 'still' | 'sway' | 'high' | 'clown';
+export type BarKind = 'still' | 'sway' | 'high' | 'clown' | 'golden';
 export interface Bar {
   index: number;
   kind: BarKind;
@@ -51,8 +58,10 @@ export type SimEvent =
   | { type: 'start' }
   | { type: 'release'; speed: number }
   | { type: 'pump' }
-  | { type: 'catch'; bar: number; edge: boolean; style: number; x: number; y: number }
-  | { type: 'net'; netsLeft: number; x: number; y: number }
+  /** edge: a near-miss catch at the outer reach; perfect: close to the bar, `combo` perfect catches in a row. */
+  | { type: 'catch'; bar: number; edge: boolean; perfect: boolean; combo: number; style: number; x: number; y: number }
+  | { type: 'net'; netsLeft: number; near: boolean; x: number; y: number }
+  | { type: 'top'; bonus: number }
   | { type: 'over' };
 
 export interface Sim {
@@ -66,6 +75,15 @@ export interface Sim {
   nets: number;
   catches: number;
   style: number;
+  /** Perfect catches in a row; any other catch or a net resets it. */
+  combo: number;
+  bestCombo: number;
+  /** Closest the hands came to a bar they could catch during this flight. */
+  closest: number;
+  /** Index of the golden trapeze; catching it clears the tent. */
+  top: number;
+  cleared: boolean;
+  bonus: number;
   best: number; // best hand height reached on a bar, above the start bar
   over: boolean;
   held: boolean;
@@ -112,19 +130,27 @@ export function makeBar(index: number, rng: Rng, prev?: Bar): Bar {
   return bar;
 }
 
-export function createSim(seed: number): Sim {
+export function createSim(seed: number, top = TOP_BAR): Sim {
   const rng = new Rng(seed);
   const first = makeBar(0, rng);
-  const sim: Sim = { seed, rng, time: 0, bars: [first], base: 0, nets: NETS, catches: 0, style: 0, best: 0,
+  const sim: Sim = { seed, rng, time: 0, bars: [first], base: 0, nets: NETS, catches: 0, style: 0, combo: 0, bestCombo: 0,
+    closest: Infinity, top: Math.max(1, Math.floor(top)), cleared: false, bonus: 0, best: 0,
     over: false, held: false, flyer: { mode: 'ready', bar: 0, x: 0, y: 0, vx: 0, vy: 0, t: 0 } };
   ensureBars(sim, 1);
   placeOnBar(sim, 0);
   return sim;
 }
 
-/** Bars are generated lazily from the run's seed, always a few beyond the flyer. */
+/** Bars are generated lazily from the run's seed, always a few beyond the flyer, up to the golden trapeze. */
 export function ensureBars(sim: Sim, upTo: number) {
-  while (sim.bars.length <= upTo + 6) sim.bars.push(makeBar(sim.bars.length, sim.rng, sim.bars[sim.bars.length - 1]));
+  while (sim.bars.length <= Math.min(upTo + 6, sim.top)) {
+    const bar = makeBar(sim.bars.length, sim.rng, sim.bars[sim.bars.length - 1]);
+    if (bar.index === sim.top) {
+      // The golden trapeze hangs still at the top of the tent: the last catch should be about the jump, not the bar.
+      bar.kind = 'golden'; bar.ride = 0; bar.rideSpeed = 0; bar.sway = 0.1; bar.theta = 0.1; bar.omega = 0;
+    }
+    sim.bars.push(bar);
+  }
 }
 
 function placeOnBar(sim: Sim, index: number) {
@@ -135,7 +161,7 @@ function placeOnBar(sim: Sim, index: number) {
 }
 
 export const height = (sim: Sim) => Math.round(sim.best);
-export const score = (sim: Sim) => Math.floor(sim.best / 10) * 10 + sim.style;
+export const score = (sim: Sim) => Math.floor(sim.best / 10) * 10 + sim.style + sim.bonus;
 export const showGuide = (sim: Sim) => !sim.over && sim.catches < GUIDE_JUMPS &&
   (sim.flyer.mode === 'swing' || (sim.flyer.mode === 'fly' && sim.flyer.t < 0.6));
 
@@ -185,6 +211,7 @@ export function setHeld(sim: Sim, held: boolean, events: SimEvent[] = []) {
   } else if (!held && f.mode === 'swing') {
     const v = releaseVelocity(sim.bars[f.bar]!);
     f.mode = 'fly'; f.vx = v.vx; f.vy = v.vy; f.t = 0;
+    sim.closest = Infinity;
     events.push({ type: 'release', speed: Math.hypot(v.vx, v.vy) });
   }
   return events;
@@ -234,11 +261,16 @@ export function step(sim: Sim, dt = DT, events: SimEvent[] = []) {
     f.x += f.vx * dt;
     f.y += f.vy * dt;
     if (f.x < 40 || f.x > WORLD_W - 40) { f.x = Math.max(40, Math.min(WORLD_W - 40, f.x)); f.vx *= -0.5; }
+    sim.closest = Math.min(sim.closest, closestBar(sim));
     const hit = sim.held ? catchable(sim) : null;
     if (hit) {
       const bar = sim.bars[hit.index]!;
       const edge = hit.dist > REACH * EDGE_REACH;
-      const style = edge ? Math.round((50 + 150 * (hit.dist / REACH - EDGE_REACH) / (1 - EDGE_REACH)) / 10) * 10 : 0;
+      const perfect = hit.dist <= REACH * PERFECT_REACH;
+      sim.combo = perfect ? sim.combo + 1 : 0;
+      sim.bestCombo = Math.max(sim.bestCombo, sim.combo);
+      const style = (edge ? Math.round((50 + 150 * (hit.dist / REACH - EDGE_REACH) / (1 - EDGE_REACH)) / 10) * 10 : 0) +
+        (perfect && sim.combo > 1 ? COMBO_BONUS * Math.min(sim.combo, COMBO_CAP) : 0);
       // Momentum carries into the new swing: the tangential part of the flyer's velocity.
       const a = barAnchor(bar, sim.time);
       bar.theta = Math.atan2(f.x - a.x, a.y - f.y);
@@ -249,17 +281,34 @@ export function step(sim: Sim, dt = DT, events: SimEvent[] = []) {
       if (restHeight(bar) - restHeight(sim.bars[0]!) > sim.best) sim.best = restHeight(bar) - restHeight(sim.bars[0]!);
       sim.base = hit.index;
       ensureBars(sim, hit.index);
-      events.push({ type: 'catch', bar: hit.index, edge, style, x: f.x, y: f.y });
+      events.push({ type: 'catch', bar: hit.index, edge, perfect, combo: sim.combo, style, x: f.x, y: f.y });
+      if (hit.index === sim.top) {
+        sim.cleared = true; sim.over = true;
+        sim.bonus = TOP_BONUS + NET_BONUS * sim.nets;
+        events.push({ type: 'top', bonus: sim.bonus });
+      }
     } else if (f.y < netHeight(sim)) {
       sim.nets--;
+      sim.combo = 0;
       f.mode = 'net'; f.t = 0; f.y = netHeight(sim); f.vx = 0; f.vy = 0;
-      events.push({ type: 'net', netsLeft: sim.nets, x: f.x, y: f.y });
+      events.push({ type: 'net', netsLeft: sim.nets, near: sim.closest <= NEAR_MISS, x: f.x, y: f.y });
     }
   } else if (f.mode === 'net' && f.t >= NET_SECONDS) {
     if (sim.nets <= 0) { sim.over = true; events.push({ type: 'over' }); }
     else { placeOnBar(sim, sim.base); sim.held = false; }
   }
   return events;
+}
+
+/** Hand distance to the nearest bar the flyer could catch (not the bar just left). */
+function closestBar(sim: Sim) {
+  let best = Infinity;
+  for (const bar of sim.bars) {
+    if (bar.index === sim.flyer.bar) continue;
+    const h = barHands(bar, sim.time);
+    best = Math.min(best, Math.hypot(h.x - sim.flyer.x, h.y - sim.flyer.y));
+  }
+  return best;
 }
 
 export const netHeight = (sim: Sim) => restHeight(sim.bars[sim.base]!) - NET_DROP;
