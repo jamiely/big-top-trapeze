@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AttractCycle, DemoPlayer, INITIALS_IDLE_SECONDS, InitialsEntry, LOCK_SECONDS, addHighScore, hiScore, highScores, qualifies } from './arcade';
+import { AttractCycle, DemoPlayer, INITIALS_IDLE_SECONDS, InitialsEntry, LOCK_SECONDS, addHighScore, hiScore, highScores, persistHighScore, qualifies, qualifiesForInitials } from './arcade';
 import { Credits, Flow } from './flow';
 import { NETS } from './sim';
 
@@ -73,16 +73,29 @@ describe('attract cycle', () => {
 });
 
 describe('attract demo', () => {
-  it('makes several deterministic catches through the real flow without changing a score table', () => {
+  it('makes several deterministic catches through the real flow', () => {
     const demo = new DemoPlayer(42);
-    const saved = highScores([{ initials: 'ACE', score: 5000 }]);
     let mostCatches = 0;
     for (let time = 0; time < 75; time += 1 / 60) {
       demo.tick(1 / 60);
       mostCatches = Math.max(mostCatches, demo.flow.sim.catches);
     }
     expect(mostCatches).toBeGreaterThanOrEqual(3);
-    expect(saved).toEqual([{ initials: 'ACE', score: 5000 }]);
+  });
+
+  it('reaches game over without opening initials or writing the score table', () => {
+    const demo = new DemoPlayer(42, 1);
+    const table = highScores([]);
+    const storage = { writes: 0, setItem() { this.writes++; } };
+    for (let time = 0; time < 20 && demo.flow.phase !== 'over'; time += 1 / 60) demo.tick(1 / 60);
+    expect(demo.flow.phase).toBe('over');
+    expect(demo.flow.score).toBeGreaterThan(0);
+    expect(qualifies(table, demo.flow.score)).toBe(true);
+    expect(qualifiesForInitials(table, demo.flow.score, true)).toBe(false);
+    const next = persistHighScore(storage, table, { initials: 'BOT', score: demo.flow.score }, true);
+    expect(next).toBe(table);
+    expect(storage.writes).toBe(0);
+    expect(table).toEqual([]);
   });
 });
 

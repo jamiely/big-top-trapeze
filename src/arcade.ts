@@ -80,8 +80,22 @@ export function qualifies(table: HighScore[], value: number) {
   return Number.isSafeInteger(value) && value > 0 && (table.length < 10 || value > table[table.length - 1]!.score);
 }
 
+/** Demo runs use the same physics but are never allowed to offer or save initials. */
+export function qualifiesForInitials(table: HighScore[], value: number, demo: boolean) {
+  return !demo && qualifies(table, value);
+}
+
 export function addHighScore(table: HighScore[], entry: HighScore) {
   return highScores([...table, entry]);
+}
+
+export interface ScoreStorage { setItem(key: string, value: string): void }
+/** The same guard used by the app keeps a demo from mutating local score storage. */
+export function persistHighScore(storage: ScoreStorage, table: HighScore[], entry: HighScore, demo: boolean) {
+  if (demo) return table;
+  const next = addHighScore(table, entry);
+  storage.setItem('bigtop-scores', JSON.stringify(next));
+  return next;
 }
 
 /** HI SCORE during a run includes the score currently being played. */
@@ -158,8 +172,8 @@ export class DemoPlayer {
   private plannedBar = -1;
   private restartAt = 0;
 
-  constructor(seed = 42) {
-    this.flow = new Flow(seed, new Credits(false), false);
+  constructor(seed = 42, top?: number) {
+    this.flow = new Flow(seed, new Credits(false), false, top);
     this.flow.down();
     this.flow.up();
   }

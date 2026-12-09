@@ -1,4 +1,4 @@
-import { AttractCycle, DemoPlayer, InitialsEntry, addHighScore, hiScore, highScores, qualifies, type AttractPage, type HighScore } from './arcade';
+import { AttractCycle, DemoPlayer, InitialsEntry, hiScore, highScores, persistHighScore, qualifiesForInitials, type AttractPage, type HighScore } from './arcade';
 import { Credits, Flow } from './flow';
 import { View, type ArcadeUi } from './render';
 import { Sound } from './sound';
@@ -56,18 +56,18 @@ const handle = (events: ReturnType<Flow['tick']>, active = flow, withSound = tru
   }
 };
 
-const completeRun = (at: number) => {
-  if (flow.phase !== 'over' || finishedRun === flow.run) return;
-  finishedRun = flow.run;
-  finalScore = flow.score;
-  if (qualifies(scores, finalScore)) initials = new InitialsEntry(at);
+const completeRun = (active: Flow, at: number, demo = false) => {
+  const needsInitials = qualifiesForInitials(scores, active.score, demo);
+  if (demo || active.phase !== 'over' || finishedRun === active.run) return;
+  finishedRun = active.run;
+  finalScore = active.score;
+  if (needsInitials) initials = new InitialsEntry(at);
 };
 
 const finishInitials = (at: number) => {
   if (!initials?.done) return;
   const entry = { initials: initials.text, score: finalScore };
-  scores = addHighScore(scores, entry);
-  localStorage.setItem('bigtop-scores', JSON.stringify(scores));
+  scores = persistHighScore(localStorage, scores, entry, false);
   tableHighlight = entry;
   initials = null;
   attract.input(at);
@@ -111,8 +111,8 @@ addEventListener('keyup', event => {
   else if (event.code === 'KeyC') credits.up();
 });
 canvas.addEventListener('pointerdown', () => press(false));
-canvas.addEventListener('pointerup', release);
-canvas.addEventListener('pointercancel', release);
+addEventListener('pointerup', release);
+addEventListener('pointercancel', release);
 addEventListener('blur', () => { release(); credits.up(); });
 
 const syncAttract = () => {
@@ -129,10 +129,12 @@ const frame = (ms: number) => {
   if (initials) { initials.tick(t); finishInitials(t); }
   attract.tick(t, !initials && !tableHighlight && (flow.phase === 'title' || flow.phase === 'over'));
   syncAttract();
-  if (demo) handle(demo.tick(dt), demo.flow, false);
-  else {
+  if (demo) {
+    handle(demo.tick(dt), demo.flow, false);
+    completeRun(demo.flow, t, true);
+  } else {
     handle(flow.tick(dt));
-    completeRun(t);
+    completeRun(flow, t);
   }
   const active = demo?.flow ?? flow;
   const ui: ArcadeUi = {
