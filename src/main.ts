@@ -1,5 +1,6 @@
+import { AttractCycle, DemoPlayer, InitialsEntry, addHighScore, hiScore, highScores, qualifies, type AttractPage, type HighScore } from './arcade';
 import { Credits, Flow } from './flow';
-import { View } from './render';
+import { View, type ArcadeUi } from './render';
 import { Sound } from './sound';
 import { TOP_BAR, WORLD_W } from './sim';
 
@@ -7,6 +8,11 @@ const params = new URLSearchParams(location.search);
 const requestedSeed = Number(params.get('seed'));
 const fixedSeed = params.has('seed') && Number.isFinite(requestedSeed);
 const seed = fixedSeed ? requestedSeed >>> 0 : Date.now() >>> 0;
+
+const readScores = (): HighScore[] => {
+  try { return highScores(JSON.parse(localStorage.getItem('bigtop-scores') || '[]')); }
+  catch { return []; }
+};
 
 document.body.style.cssText = 'margin:0;background:#12030a;overflow:hidden;touch-action:none;user-select:none';
 const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
@@ -19,65 +25,145 @@ const top = params.has('test') && Number(params.get('top')) >= 1 ? Number(params
 const flow = new Flow(seed, credits, !fixedSeed, top);
 const view = new View(canvas);
 const sound = new Sound();
+const attract = new AttractCycle(performance.now() / 1000);
+let demo: DemoPlayer | null = null;
+let scores = readScores();
+let initials: InitialsEntry | null = null;
+let finalScore = 0;
+let tableHighlight: HighScore | null = null;
+let finishedRun = -1;
+
 addEventListener('resize', () => view.resize());
 
 const now = () => performance.now() / 1000;
 const GOLD_TEXT = '#f4c14a';
-const handle = (events: ReturnType<Flow['tick']>) => {
+const handle = (events: ReturnType<Flow['tick']>, active = flow, withSound = true) => {
   const t = now();
-  for (const e of events) {
-    if (e.type === 'finale-end') { sound.stopFinale(); continue; }
-    view.event(e, flow.sim, t);
-    if (e.type === 'release') sound.whoosh(e.speed);
-    else if (e.type === 'pump') sound.pump();
-    else if (e.type === 'catch') {
-      sound.catch(e.edge, e.perfect, e.combo);
-      if (e.edge) view.popup(`CLOSE ONE! +${e.style}`, e.x, e.y, GOLD_TEXT, t, 50);
-      else if (e.perfect && e.combo > 1) view.popup(`PERFECT ×${e.combo} +${e.style}`, e.x, e.y, GOLD_TEXT, t, 44 + Math.min(e.combo, 6) * 3);
-      else view.popup(e.perfect ? 'PERFECT!' : 'CATCH!', e.x, e.y, '#fff3d6', t);
-    } else if (e.type === 'net') sound.net(e.near, e.netsLeft === 0);
-    else if (e.type === 'top') sound.finale();
-    else if (e.type === 'over') sound.over();
+  for (const event of events) {
+    if (event.type === 'finale-end') { if (withSound) sound.stopFinale(); continue; }
+    view.event(event, active.sim, t);
+    if (!withSound) continue;
+    if (event.type === 'release') sound.whoosh(event.speed);
+    else if (event.type === 'pump') sound.pump();
+    else if (event.type === 'catch') {
+      sound.catch(event.edge, event.perfect, event.combo);
+      if (event.edge) view.popup(`CLOSE ONE! +${event.style}`, event.x, event.y, GOLD_TEXT, t, 50);
+      else if (event.perfect && event.combo > 1) view.popup(`PERFECT ×${event.combo} +${event.style}`, event.x, event.y, GOLD_TEXT, t, 44 + Math.min(event.combo, 6) * 3);
+      else view.popup(event.perfect ? 'PERFECT!' : 'CATCH!', event.x, event.y, '#fff3d6', t);
+    } else if (event.type === 'net') sound.net(event.near, event.netsLeft === 0);
+    else if (event.type === 'top') sound.finale();
+    else if (event.type === 'over') sound.over();
   }
 };
+
+const completeRun = (at: number) => {
+  if (flow.phase !== 'over' || finishedRun === flow.run) return;
+  finishedRun = flow.run;
+  finalScore = flow.score;
+  if (qualifies(scores, finalScore)) initials = new InitialsEntry(at);
+};
+
+const finishInitials = (at: number) => {
+  if (!initials?.done) return;
+  const entry = { initials: initials.text, score: finalScore };
+  scores = addHighScore(scores, entry);
+  localStorage.setItem('bigtop-scores', JSON.stringify(scores));
+  tableHighlight = entry;
+  initials = null;
+  attract.input(at);
+};
+
+const leaveAttract = (at: number) => {
+  attract.input(at);
+  demo = null;
+};
+
 const press = (repeat: boolean) => {
   sound.unlock();
+  const at = now();
+  if (initials) { initials.down(at, repeat); return; }
+  if (attract.page !== null) { if (!repeat) leaveAttract(at); return; }
+  if (tableHighlight) tableHighlight = null;
   const run = flow.run;
   handle(flow.down(repeat));
   if (flow.run !== run) sound.stopFinale();
 };
-const release = () => handle(flow.up());
+const release = () => {
+  if (initials) initials.up(now());
+  else handle(flow.up());
+};
 
-addEventListener('keydown', e => {
-  if (e.code === 'Space') { e.preventDefault(); press(e.repeat); }
-  else if (e.code === 'KeyC') {
-    if (credits.down(e.repeat)) { localStorage.setItem('bigtop-credits', String(credits.balance)); sound.unlock(); sound.credit(); }
-  } else if (e.code === 'KeyM' && !e.repeat) sound.muted = !sound.muted;
-  else if (e.code === 'F11') {
-    e.preventDefault();
+addEventListener('keydown', event => {
+  if (event.code === 'Space') { event.preventDefault(); press(event.repeat); }
+  else if (event.code === 'KeyC') {
+    const at = now();
+    if (attract.page !== null) { if (!event.repeat) leaveAttract(at); return; }
+    if (!initials && credits.down(event.repeat)) { localStorage.setItem('bigtop-credits', String(credits.balance)); sound.unlock(); sound.credit(); }
+  } else if (event.code === 'KeyM' && !event.repeat) sound.muted = !sound.muted;
+  else if (event.code === 'F11') {
+    event.preventDefault();
     if (document.fullscreenElement) void document.exitFullscreen();
     else void document.documentElement.requestFullscreen();
   }
 });
-addEventListener('keyup', e => {
-  if (e.code === 'Space') release();
-  else if (e.code === 'KeyC') credits.up();
+addEventListener('keyup', event => {
+  if (event.code === 'Space') release();
+  else if (event.code === 'KeyC') credits.up();
 });
 canvas.addEventListener('pointerdown', () => press(false));
-addEventListener('pointerup', release);
-addEventListener('pointercancel', release);
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
 addEventListener('blur', () => { release(); credits.up(); });
+
+const syncAttract = () => {
+  if (attract.page === 'demo') {
+    if (!demo) demo = new DemoPlayer(seed ^ 0x51a7c7);
+  } else demo = null;
+};
 
 let last = 0;
 const frame = (ms: number) => {
   const t = ms / 1000;
   const dt = last ? Math.min(0.1, t - last) : 0;
   last = t;
-  handle(flow.tick(dt));
-  view.draw(flow, now(), dt);
+  if (initials) { initials.tick(t); finishInitials(t); }
+  attract.tick(t, !initials && !tableHighlight && (flow.phase === 'title' || flow.phase === 'over'));
+  syncAttract();
+  if (demo) handle(demo.tick(dt), demo.flow, false);
+  else {
+    handle(flow.tick(dt));
+    completeRun(t);
+  }
+  const active = demo?.flow ?? flow;
+  const ui: ArcadeUi = {
+    hiScore: hiScore(scores, active.score),
+    scores,
+    initials: initials ? { text: initials.text, index: initials.index, progress: initials.progress(t), score: finalScore } : null,
+    tableHighlight,
+    attract: attract.page,
+  };
+  view.draw(active, t, dt, ui);
   requestAnimationFrame(frame);
 };
 requestAnimationFrame(frame);
 
-declare global { interface Window { bigtop?: { flow: Flow; view: View; sound: Sound; worldWidth: number } } }
-if (params.has('test')) window.bigtop = { flow, view, sound, worldWidth: WORLD_W };
+declare global {
+  interface Window {
+    bigtop?: {
+      flow: Flow; view: View; sound: Sound; worldWidth: number;
+      arcade: { attract: AttractCycle; forceAttract: (page: AttractPage) => void; beginInitials: (score: number) => void; initials: () => boolean; scores: () => HighScore[] };
+    };
+  }
+}
+if (params.has('test')) {
+  window.bigtop = {
+    flow, view, sound, worldWidth: WORLD_W,
+    arcade: {
+      attract,
+      forceAttract: page => { attract.show(page, now()); syncAttract(); },
+      beginInitials: score => { finalScore = score; initials = new InitialsEntry(now()); tableHighlight = null; attract.input(now()); },
+      initials: () => initials !== null,
+      scores: () => scores,
+    },
+  };
+}

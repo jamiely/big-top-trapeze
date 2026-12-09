@@ -13,6 +13,9 @@ A one-button circus climb. Hang on a swinging trapeze, let go at the perfect mom
 - For the first three jumps a faint dotted line shows where you would fly.
 - Later bars sway harder, some hang higher (gold ropes and a star), and some ride along a wire with a clown on a unicycle.
 - **C** adds a credit in credit mode (`?credits=1` in the browser, `--credits` on desktop; free play is the default). Each start costs one credit.
+- A qualifying score opens a three-letter initials entry: tap to advance a letter, then hold for about 0.35 seconds to lock it. The entry finishes after 10 seconds without input.
+- The top ten scores are saved on this machine. **HI SCORE** is visible during play.
+- After 30 seconds on the title or game-over screen, attract mode cycles through the title, a live demo, high scores and the controls. Any press or **C** exits it without starting a game or using a credit.
 - **M** mutes. **F11** toggles fullscreen.
 - Desktop only: `--fullscreen` starts fullscreen, **Escape** quits, and **holding C for two seconds** quits.
 
@@ -33,7 +36,7 @@ npm run test:privacy
 npm run test:notices
 ```
 
-`?test&seed=42` replays the same tent on every run and exposes `window.bigtop` for scripted captures; adding `&top=N` hangs the golden trapeze N bars up. `node scripts/capture.mjs <dev-server-url> <outdir> [width] [height]` plays a scripted run in installed Chrome and saves title, swing, flight, catch, net, game-over, restart, near-miss and finale screenshots.
+`?test&seed=42` replays the same tent on every run and exposes `window.bigtop` for scripted captures; adding `&top=N` hangs the golden trapeze N bars up. The test hook can also show each attract page or open initials entry. `node scripts/capture.mjs <dev-server-url> <outdir> [width] [height]` plays a scripted run in installed Chrome and saves gameplay, initials, the updated high-score table, attract demo and how-to screenshots.
 
 The simulation (`src/sim.ts`) is pure and deterministic: swing physics, flight, catch checks and seeded bar generation. `src/flow.ts` handles title, play, the finale, game over and restart, plus hit-stop and slow-motion timing; `src/render.ts` draws and runs the particle effects; `src/sound.ts` synthesizes every sound and the finale waltz with WebAudio; `src/main.ts` wires input.
 

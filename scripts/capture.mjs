@@ -65,6 +65,14 @@ try {
   await page.waitForTimeout(300);
   await shot('over');
   await page.waitForTimeout(1200);
+  // This run caught a bar, so it qualifies. Finish its short initials entry before testing restart.
+  if (await page.evaluate(() => window.bigtop.arcade.initials())) {
+    for (let i = 0; i < 3; i++) {
+      await page.keyboard.down('Space');
+      await page.waitForTimeout(380);
+      await page.keyboard.up('Space');
+    }
+  }
   await page.keyboard.press('Space');
   await until(() => window.bigtop.flow.phase === 'play');
   const fresh = await state();
@@ -110,6 +118,31 @@ try {
   await until(() => window.bigtop.flow.phase === 'over');
   await page.waitForTimeout(300);
   await shot('finale-over');
+
+  // Arcade cabinet loop: a visible held initial, its finished highlighted table, and two attract pages.
+  await page.goto(`${origin}/?test&seed=42`);
+  await page.waitForFunction(() => window.bigtop?.arcade);
+  await page.evaluate(() => window.bigtop.arcade.beginInitials(4321));
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(180);
+  await shot('initials-hold');
+  await page.keyboard.up('Space'); // a tap changes the first letter
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.down('Space');
+    await page.waitForTimeout(380);
+    await page.keyboard.up('Space');
+  }
+  await page.waitForFunction(() => window.bigtop.arcade.scores().some(entry => entry.score === 4321));
+  await shot('high-scores-new');
+
+  await page.goto(`${origin}/?test&seed=42`);
+  await page.waitForFunction(() => window.bigtop?.arcade);
+  await page.evaluate(() => window.bigtop.arcade.forceAttract('demo'));
+  await page.waitForTimeout(4200);
+  await shot('attract-demo');
+  await page.evaluate(() => window.bigtop.arcade.forceAttract('how'));
+  await page.waitForTimeout(150);
+  await shot('how-to');
   assert.deepEqual(failures, []);
   console.log(`capture ${width}x${height}: ok, errors=0`);
 } finally { await browser.close(); }

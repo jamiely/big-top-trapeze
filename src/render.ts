@@ -7,6 +7,14 @@ const RED = '#c81d32', DEEP = '#3a0612', GOLD = '#f4c14a', CREAM = '#fff3d6';
 const FONT = '900 {px}px "Arial Black", "Helvetica Neue", system-ui, sans-serif';
 const font = (px: number) => FONT.replace('{px}', String(Math.round(px)));
 
+export interface ArcadeUi {
+  hiScore: number;
+  scores: { initials: string; score: number }[];
+  initials: { text: string; index: number; progress: number; score: number } | null;
+  tableHighlight: { initials: string; score: number } | null;
+  attract: 'title' | 'demo' | 'scores' | 'how' | null;
+}
+
 export interface Popup { text: string; x: number; y: number; at: number; color: string; size: number }
 /** world: x/y in world units (chalk dust); screen: x in world units across, y in units down from the top. */
 interface Particle {
@@ -93,7 +101,7 @@ export class View {
     return Math.min(sim.flyer.y - this.viewH * 0.4, netHeight(sim) - 260);
   }
 
-  draw(flow: Flow, now: number, dt: number) {
+  draw(flow: Flow, now: number, dt: number, arcade?: ArcadeUi) {
     const { ctx, canvas } = this;
     const sim = flow.sim;
     this.now = now;
@@ -125,7 +133,12 @@ export class View {
     if (flow.phase === 'play' || flow.phase === 'over') this.crowd(now, 1, 0);
     if (finale >= 0) this.finale(flow, finale, now, dt);
     ctx.restore();
-    if (finale < 0) this.hud(flow, now);
+    if (finale < 0) {
+      if (arcade?.attract && arcade.attract !== 'demo') this.attractPage(arcade.attract, arcade);
+      else this.hud(flow, now, arcade);
+      if (arcade?.initials) this.initialsEntry(arcade.initials);
+      else if (arcade?.tableHighlight) this.scoreTable(arcade.scores, arcade.tableHighlight, 'HIGH SCORES');
+    }
   }
 
   private drawDust(dt: number) {
@@ -588,7 +601,7 @@ export class View {
     return px;
   }
 
-  private hud(flow: Flow, now: number) {
+  private hud(flow: Flow, now: number, arcade?: ArcadeUi) {
     const { ctx, canvas } = this;
     const s = this.scale;
     const left = this.offsetX, width = WORLD_W * s, cx = left + width / 2;
@@ -600,6 +613,9 @@ export class View {
       ctx.textAlign = 'left';
       ctx.font = font(28 * s); this.outlined('SCORE', left + 40 * s, top - 30 * s, GOLD);
       this.fit(String(flow.score), 72 * s, width * 0.5); this.outlined(String(flow.score), left + 40 * s, top + 30 * s, CREAM);
+      ctx.textAlign = 'center';
+      ctx.font = font(24 * s); this.outlined('HI SCORE', cx, top - 30 * s, GOLD);
+      this.fit(String(arcade?.hiScore ?? flow.best), 42 * s, width * 0.22); this.outlined(String(arcade?.hiScore ?? flow.best), cx, top + 12 * s, CREAM);
       ctx.textAlign = 'right';
       ctx.font = font(28 * s); this.outlined('HEIGHT', left + width - 40 * s, top - 30 * s, GOLD);
       ctx.font = font(56 * s); this.outlined(`${(height(sim) / 100).toFixed(1)} M`, left + width - 40 * s, top + 26 * s, CREAM);
@@ -619,7 +635,7 @@ export class View {
       ctx.globalAlpha = 0.6 + 0.4 * Math.sin(now * 4);
       this.fit(prompt, 64 * s, width * 0.8); this.outlined(prompt, cx, canvas.height * 0.82, CREAM);
       ctx.globalAlpha = 1;
-      this.footer(flow, 'HOLD TO SWING · LET GO TO FLY · PRESS TO CATCH');
+      this.footer(flow, arcade?.attract === 'demo' ? 'DEMO · PRESS TO PLAY' : 'HOLD TO SWING · LET GO TO FLY · PRESS TO CATCH');
     } else if (flow.phase === 'play') {
       const f = sim.flyer;
       const hint = f.mode === 'ready' ? 'HOLD SPACE TO SWING'
@@ -630,7 +646,7 @@ export class View {
         const text = sim.nets > 0 ? 'MISS!' : 'LAST NET!';
         this.fit(text, 130 * s, width * 0.8); this.outlined(text, cx, canvas.height * 0.4, RED);
       }
-      this.footer(flow, '');
+      this.footer(flow, arcade?.attract === 'demo' ? 'DEMO · PRESS TO PLAY' : '');
     } else {
       ctx.fillStyle = 'rgba(18, 3, 10, 0.55)'; ctx.fillRect(left, 0, width, canvas.height);
       const y = canvas.height * 0.36;
@@ -643,6 +659,73 @@ export class View {
       this.fit(prompt, 56 * s, width * 0.86); this.outlined(prompt, cx, canvas.height * 0.82, CREAM);
       this.footer(flow, '');
     }
+  }
+
+  /** Cabinet overlay used for the non-playing parts of the attract loop. */
+  private attractPage(page: NonNullable<ArcadeUi['attract']>, arcade: ArcadeUi) {
+    const { ctx, canvas } = this;
+    const s = this.scale, left = this.offsetX, width = WORLD_W * s, cx = left + width / 2;
+    ctx.fillStyle = 'rgba(18, 3, 10, 0.68)'; ctx.fillRect(left, 0, width, canvas.height);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    if (page === 'title') {
+      this.fit('BIG TOP', 180 * s, width * 0.84); this.outlined('BIG TOP', cx, canvas.height * 0.31, RED);
+      this.fit('TRAPEZE', 180 * s, width * 0.84); this.outlined('TRAPEZE', cx, canvas.height * 0.42, GOLD);
+      this.fit('PRESS TO PLAY', 58 * s, width * 0.78); this.outlined('PRESS TO PLAY', cx, canvas.height * 0.72, CREAM);
+    } else if (page === 'scores') {
+      this.scoreTable(arcade.scores, null, 'HIGH SCORES');
+    } else {
+      this.fit('HOW TO PLAY', 104 * s, width * 0.84); this.outlined('HOW TO PLAY', cx, canvas.height * 0.26, GOLD);
+      const lines = ['HOLD TO SWING', 'RELEASE TO FLY', 'PRESS TO CATCH'];
+      lines.forEach((line, index) => {
+        this.fit(line, 64 * s, width * 0.82);
+        this.outlined(line, cx, canvas.height * (0.42 + index * 0.12), index === 2 ? GOLD : CREAM);
+      });
+      this.fit('PRESS TO PLAY', 52 * s, width * 0.72); this.outlined('PRESS TO PLAY', cx, canvas.height * 0.83, CREAM);
+    }
+  }
+
+  private initialsEntry(entry: NonNullable<ArcadeUi['initials']>) {
+    const { ctx, canvas } = this;
+    const s = this.scale, left = this.offsetX, width = WORLD_W * s, cx = left + width / 2;
+    ctx.fillStyle = 'rgba(18, 3, 10, 0.82)'; ctx.fillRect(left, 0, width, canvas.height);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    this.fit('ENTER INITIALS', 94 * s, width * 0.86); this.outlined('ENTER INITIALS', cx, canvas.height * 0.28, GOLD);
+    this.fit(String(entry.score), 74 * s, width * 0.7); this.outlined(String(entry.score), cx, canvas.height * 0.39, CREAM);
+    const y = canvas.height * 0.54, gap = width * 0.22;
+    [...entry.text].forEach((letter, index) => {
+      const x = cx + (index - 1) * gap;
+      const active = index === entry.index;
+      ctx.fillStyle = active ? 'rgba(244, 193, 74, 0.22)' : 'rgba(255, 243, 214, 0.08)';
+      ctx.fillRect(x - gap * 0.34, y - 78 * s, gap * 0.68, 156 * s);
+      this.fit(letter, 126 * s, gap * 0.5); this.outlined(letter, x, y, active ? GOLD : CREAM);
+    });
+    const progressWidth = width * 0.62, progressY = canvas.height * 0.67;
+    ctx.fillStyle = 'rgba(255, 243, 214, 0.18)'; ctx.fillRect(cx - progressWidth / 2, progressY, progressWidth, 18 * s);
+    ctx.fillStyle = GOLD; ctx.fillRect(cx - progressWidth / 2, progressY, progressWidth * entry.progress, 18 * s);
+    this.fit('TAP TO CHANGE · HOLD TO LOCK', 42 * s, width * 0.82);
+    this.outlined('TAP TO CHANGE · HOLD TO LOCK', cx, canvas.height * 0.76, CREAM);
+  }
+
+  private scoreTable(scores: ArcadeUi['scores'], highlight: ArcadeUi['tableHighlight'], title: string) {
+    const { ctx, canvas } = this;
+    const s = this.scale, left = this.offsetX, width = WORLD_W * s, cx = left + width / 2;
+    ctx.fillStyle = 'rgba(18, 3, 10, 0.82)'; ctx.fillRect(left, 0, width, canvas.height);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    this.fit(title, 92 * s, width * 0.84); this.outlined(title, cx, canvas.height * 0.2, GOLD);
+    if (scores.length === 0) {
+      this.fit('NO SCORES YET', 58 * s, width * 0.74); this.outlined('NO SCORES YET', cx, canvas.height * 0.48, CREAM);
+      return;
+    }
+    const top = canvas.height * 0.31, line = Math.min(88 * s, canvas.height * 0.055);
+    scores.forEach((entry, index) => {
+      const y = top + index * line;
+      const isNew = highlight?.initials === entry.initials && highlight.score === entry.score;
+      ctx.fillStyle = isNew ? 'rgba(244, 193, 74, 0.25)' : 'rgba(255, 243, 214, 0.06)';
+      ctx.fillRect(left + width * 0.12, y - line * 0.4, width * 0.76, line * 0.8);
+      ctx.textAlign = 'left'; this.fit(`${index + 1}.`, 34 * s, width * 0.1); this.outlined(`${index + 1}.`, left + width * 0.16, y, GOLD);
+      this.fit(entry.initials, 52 * s, width * 0.22); this.outlined(entry.initials, left + width * 0.3, y, isNew ? GOLD : CREAM);
+      ctx.textAlign = 'right'; this.fit(String(entry.score), 52 * s, width * 0.36); this.outlined(String(entry.score), left + width * 0.83, y, isNew ? GOLD : CREAM);
+    });
   }
 
   private footer(flow: Flow, text: string) {

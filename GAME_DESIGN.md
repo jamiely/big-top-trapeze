@@ -43,6 +43,8 @@ Generated lazily from the run seed up to the golden trapeze, each 130–280 unit
 
 Red-and-gold circus tent at night: dark red stripes, bunting with twinkling lights, a spotlight that follows the flyer, a rope net that sags when hit. The camera keeps the flyer about 40% up the screen and the net above the bottom prompt.
 
-## Later milestones
+## Cabinet loop
 
-High scores with three-letter initials (hold to lock about 0.35 s), attract mode, release builds.
+The top ten local scores use three initials. A tap advances the active letter; holding for about 0.35 seconds locks it, and ten idle seconds finish the entry. The HUD shows the saved or live HI SCORE.
+
+After 30 seconds idle on title or game over, attract mode holds a title for 6 seconds, plays a real seeded demo for 30 seconds, then shows scores and controls for 10 seconds each. A press or C returns to the waiting screen without starting a run or using a credit.
