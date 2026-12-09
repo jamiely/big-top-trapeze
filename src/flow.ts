@@ -52,7 +52,7 @@ export class Flow {
   private accumulator = 0;
   private button = false;
 
-  constructor(readonly seed: number, readonly credits = new Credits(false), private reseed = true, readonly top = TOP_BAR) {
+  constructor(readonly seed: number, readonly credits = new Credits(false), private reseed = true, readonly top = TOP_BAR, readonly demo = false) {
     this.sim = createSim(seed, top);
   }
 

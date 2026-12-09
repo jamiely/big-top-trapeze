@@ -80,9 +80,10 @@ export function qualifies(table: HighScore[], value: number) {
   return Number.isSafeInteger(value) && value > 0 && (table.length < 10 || value > table[table.length - 1]!.score);
 }
 
-/** Demo runs use the same physics but are never allowed to offer or save initials. */
-export function qualifiesForInitials(table: HighScore[], value: number, demo: boolean) {
-  return !demo && qualifies(table, value);
+export interface CompletedRun { score: number; offerInitials: boolean }
+/** The finished-flow decision is shared by player and attract paths; only a player can offer initials. */
+export function completedRun(flow: Flow, table: HighScore[]): CompletedRun {
+  return { score: flow.score, offerInitials: flow.phase === 'over' && !flow.demo && qualifies(table, flow.score) };
 }
 
 export function addHighScore(table: HighScore[], entry: HighScore) {
@@ -90,9 +91,9 @@ export function addHighScore(table: HighScore[], entry: HighScore) {
 }
 
 export interface ScoreStorage { setItem(key: string, value: string): void }
-/** The same guard used by the app keeps a demo from mutating local score storage. */
-export function persistHighScore(storage: ScoreStorage, table: HighScore[], entry: HighScore, demo: boolean) {
-  if (demo) return table;
+/** The same flow-owned guard used by the app keeps a demo from mutating local score storage. */
+export function persistHighScore(storage: ScoreStorage, table: HighScore[], entry: HighScore, flow: Flow) {
+  if (flow.demo) return table;
   const next = addHighScore(table, entry);
   storage.setItem('bigtop-scores', JSON.stringify(next));
   return next;
@@ -173,7 +174,7 @@ export class DemoPlayer {
   private restartAt = 0;
 
   constructor(seed = 42, top?: number) {
-    this.flow = new Flow(seed, new Credits(false), false, top);
+    this.flow = new Flow(seed, new Credits(false), false, top, true);
     this.flow.down();
     this.flow.up();
   }

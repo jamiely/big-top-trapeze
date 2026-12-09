@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { AttractCycle, DemoPlayer, INITIALS_IDLE_SECONDS, InitialsEntry, LOCK_SECONDS, addHighScore, hiScore, highScores, persistHighScore, qualifies, qualifiesForInitials } from './arcade';
+import { AttractCycle, DemoPlayer, INITIALS_IDLE_SECONDS, InitialsEntry, LOCK_SECONDS, addHighScore, completedRun, hiScore, highScores, persistHighScore, qualifies } from './arcade';
 import { Credits, Flow } from './flow';
-import { NETS } from './sim';
+import { DT, NETS } from './sim';
 
 describe('initials entry', () => {
   it('does not lock at 0.34 seconds and locks at 0.35 seconds', () => {
@@ -72,6 +72,21 @@ describe('attract cycle', () => {
   });
 });
 
+/** The capture jump on a one-bar tent, followed through the finale to the shared game-over path. */
+const completedPlayer = () => {
+  const flow = new Flow(42, new Credits(false), false, 1);
+  flow.down(); flow.up(); flow.down();
+  while (flow.sim.flyer.t < 0.86) flow.tick(DT);
+  flow.up();
+  while (flow.sim.flyer.t < 0.25) flow.tick(DT);
+  flow.down();
+  for (let time = 0; time < 20 && flow.phase !== 'over'; time += DT) {
+    if (flow.phase === 'finale') flow.up();
+    flow.tick(DT);
+  }
+  return flow;
+};
+
 describe('attract demo', () => {
   it('makes several deterministic catches through the real flow', () => {
     const demo = new DemoPlayer(42);
@@ -83,19 +98,23 @@ describe('attract demo', () => {
     expect(mostCatches).toBeGreaterThanOrEqual(3);
   });
 
-  it('reaches game over without opening initials or writing the score table', () => {
+  it('reaches game over without opening initials or writing the score table, unlike a player flow', () => {
     const demo = new DemoPlayer(42, 1);
     const table = highScores([]);
     const storage = { writes: 0, setItem() { this.writes++; } };
     for (let time = 0; time < 20 && demo.flow.phase !== 'over'; time += 1 / 60) demo.tick(1 / 60);
     expect(demo.flow.phase).toBe('over');
     expect(demo.flow.score).toBeGreaterThan(0);
-    expect(qualifies(table, demo.flow.score)).toBe(true);
-    expect(qualifiesForInitials(table, demo.flow.score, true)).toBe(false);
-    const next = persistHighScore(storage, table, { initials: 'BOT', score: demo.flow.score }, true);
-    expect(next).toBe(table);
+    expect(completedRun(demo.flow, table).offerInitials).toBe(false);
+    expect(persistHighScore(storage, table, { initials: 'BOT', score: demo.flow.score }, demo.flow)).toBe(table);
     expect(storage.writes).toBe(0);
-    expect(table).toEqual([]);
+
+    const player = completedPlayer();
+    expect(player.phase).toBe('over');
+    expect(completedRun(player, table).offerInitials).toBe(true);
+    const playerScores = persistHighScore(storage, table, { initials: 'ACE', score: player.score }, player);
+    expect(playerScores).toEqual([{ initials: 'ACE', score: player.score }]);
+    expect(storage.writes).toBe(1);
   });
 });
 

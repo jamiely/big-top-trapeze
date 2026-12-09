@@ -1,4 +1,4 @@
-import { AttractCycle, DemoPlayer, InitialsEntry, hiScore, highScores, persistHighScore, qualifiesForInitials, type AttractPage, type HighScore } from './arcade';
+import { AttractCycle, DemoPlayer, InitialsEntry, completedRun, hiScore, highScores, persistHighScore, type AttractPage, type HighScore } from './arcade';
 import { Credits, Flow } from './flow';
 import { View, type ArcadeUi } from './render';
 import { Sound } from './sound';
@@ -56,18 +56,18 @@ const handle = (events: ReturnType<Flow['tick']>, active = flow, withSound = tru
   }
 };
 
-const completeRun = (active: Flow, at: number, demo = false) => {
-  const needsInitials = qualifiesForInitials(scores, active.score, demo);
-  if (demo || active.phase !== 'over' || finishedRun === active.run) return;
+const completeRun = (active: Flow, at: number) => {
+  const result = completedRun(active, scores);
+  if (active.demo || active.phase !== 'over' || finishedRun === active.run) return;
   finishedRun = active.run;
-  finalScore = active.score;
-  if (needsInitials) initials = new InitialsEntry(at);
+  finalScore = result.score;
+  if (result.offerInitials) initials = new InitialsEntry(at);
 };
 
 const finishInitials = (at: number) => {
   if (!initials?.done) return;
   const entry = { initials: initials.text, score: finalScore };
-  scores = persistHighScore(localStorage, scores, entry, false);
+  scores = persistHighScore(localStorage, scores, entry, flow);
   tableHighlight = entry;
   initials = null;
   attract.input(at);
@@ -131,7 +131,7 @@ const frame = (ms: number) => {
   syncAttract();
   if (demo) {
     handle(demo.tick(dt), demo.flow, false);
-    completeRun(demo.flow, t, true);
+    completeRun(demo.flow, t);
   } else {
     handle(flow.tick(dt));
     completeRun(flow, t);
