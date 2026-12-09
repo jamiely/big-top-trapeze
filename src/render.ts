@@ -134,8 +134,9 @@ export class View {
     if (finale >= 0) this.finale(flow, finale, now, dt);
     ctx.restore();
     if (finale < 0) {
+      const blockingOverlay = arcade?.initials || arcade?.tableHighlight;
       if (arcade?.attract && arcade.attract !== 'demo') this.attractPage(arcade.attract, arcade);
-      else this.hud(flow, now, arcade);
+      else if (!blockingOverlay) this.hud(flow, now, arcade);
       if (arcade?.initials) this.initialsEntry(arcade.initials);
       else if (arcade?.tableHighlight) this.scoreTable(arcade.scores, arcade.tableHighlight, 'HIGH SCORES');
     }
