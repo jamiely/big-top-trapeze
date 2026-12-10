@@ -28,6 +28,35 @@ try {
     return { phase: flow.phase, mode: flow.sim.flyer.mode, catches: flow.sim.catches, nets: flow.sim.nets, score: flow.score, t: flow.sim.flyer.t };
   });
   const until = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 20_000, polling: 'raf' });
+
+  await page.goto(`${origin}/?test&seed=42&bar=16`);
+  await page.waitForFunction(() => window.bigtop?.flow);
+  await page.keyboard.press('Space');
+  await until(() => window.bigtop.flow.phase === 'play');
+  await shot('late-ready');
+  await page.evaluate(() => {
+    const sim = window.bigtop.flow.sim;
+    const target = sim.bars[17];
+    if (!target) throw new Error('late capture target was not generated');
+    const ax = target.kind === 'clown' ? target.ax + target.ride * Math.sin(sim.time * target.rideSpeed + target.ridePhase) : target.ax;
+    const x = ax + target.rope * Math.sin(target.theta);
+    const y = target.ay - target.rope * Math.cos(target.theta);
+    Object.assign(sim.flyer, { mode: 'fly', bar: 16, x: x + target.reach * 1.3, y, vx: 0, vy: 0, t: 1 });
+    sim.held = false;
+  });
+  await shot('late-catch-zone');
+
+  await page.goto(`${origin}/?test&seed=42&bar=16`);
+  await page.waitForFunction(() => window.bigtop?.flow);
+  await page.keyboard.press('Space');
+  await until(() => window.bigtop.flow.phase === 'play');
+  await page.keyboard.down('Space');
+  await until(() => window.bigtop.flow.sim.flyer.mode === 'swing' && window.bigtop.flow.sim.flyer.t > 0.75);
+  await shot('late-swing');
+  await page.keyboard.up('Space');
+
+  await page.goto(`${origin}/?test&seed=42`);
+  await page.waitForFunction(() => window.bigtop?.flow);
   await page.waitForTimeout(400);
   await shot('title');
   await page.keyboard.press('Space');
@@ -80,7 +109,7 @@ try {
   await page.waitForTimeout(400);
   await shot('restart');
 
-  // Near miss: regrab at once, so the hands meet the bar at the very edge of reach (slow-mo, CLOSE ONE!).
+  // A tight catch: regrab at once, so the hands meet the bar near the catch boundary.
   await page.goto(`${origin}/?test&seed=42&top=2`);
   await page.waitForFunction(() => window.bigtop?.flow);
   await page.keyboard.press('Space');
@@ -91,8 +120,7 @@ try {
   await page.keyboard.up('Space');
   await page.keyboard.down('Space');
   await until(() => window.bigtop.flow.sim.catches === 1 || window.bigtop.flow.sim.flyer.mode === 'net');
-  assert.equal((await state()).catches, 1, 'the near-miss jump catches bar 1');
-  assert.ok(await page.evaluate(() => window.bigtop.flow.slow > 0), 'an edge catch runs slow motion');
+  assert.equal((await state()).catches, 1, 'the tight jump catches bar 1');
   await page.waitForTimeout(120);
   await shot('near-miss');
   await page.keyboard.up('Space');

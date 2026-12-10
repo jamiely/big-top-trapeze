@@ -5,8 +5,9 @@ import { Sound } from './sound';
 import { TOP_BAR, WORLD_W } from './sim';
 
 const params = new URLSearchParams(location.search);
-const requestedSeed = Number(params.get('seed'));
-const fixedSeed = params.has('seed') && Number.isFinite(requestedSeed);
+const test = import.meta.env.DEV && params.has('test');
+const requestedSeed = test ? Number(params.get('seed')) : NaN;
+const fixedSeed = test && params.has('seed') && Number.isFinite(requestedSeed);
 const seed = fixedSeed ? requestedSeed >>> 0 : Date.now() >>> 0;
 
 const readScores = (): HighScore[] => {
@@ -19,10 +20,10 @@ const canvas = document.querySelector<HTMLCanvasElement>('#game')!;
 canvas.style.display = 'block';
 
 const credits = new Credits(params.get('credits') === '1', Number(localStorage.getItem('bigtop-credits')));
-// A fixed seed replays the same tent on every restart (captures, tests); otherwise each run is new.
-// ?test&top=N puts the golden trapeze N bars up, so captures and tests can reach the finale quickly.
-const top = params.has('test') && Number(params.get('top')) >= 1 ? Number(params.get('top')) : TOP_BAR;
-const flow = new Flow(seed, credits, !fixedSeed, top);
+// Development-only hooks keep captures reproducible and can start at a late bar.
+const top = test && Number(params.get('top')) >= 1 ? Number(params.get('top')) : TOP_BAR;
+const startBar = test && Number(params.get('bar')) >= 1 ? Number(params.get('bar')) : 0;
+const flow = new Flow(seed, credits, !fixedSeed, top, false, startBar);
 const view = new View(canvas);
 const sound = new Sound();
 const attract = new AttractCycle(performance.now() / 1000);
@@ -157,7 +158,7 @@ declare global {
     };
   }
 }
-if (params.has('test')) {
+if (test) {
   window.bigtop = {
     flow, view, sound, worldWidth: WORLD_W,
     arcade: {

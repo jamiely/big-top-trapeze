@@ -12,6 +12,7 @@
     "test:notices": "node --test scripts/notices-check.mjs",
     "test:privacy": "node --test scripts/privacy-check.selftest.mjs && node scripts/privacy-check.mjs",
     "test": "vitest run",
+    "balance": "vitest run src/balance.test.ts --reporter=verbose",
     "typecheck": "tsc --noEmit",
     "capture": "node scripts/capture.mjs",
     "build:electron:web": "npm run build",

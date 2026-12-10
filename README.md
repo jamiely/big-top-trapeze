@@ -41,3 +41,7 @@ npm run test:notices
 The simulation (`src/sim.ts`) is pure and deterministic: swing physics, flight, catch checks and seeded bar generation. `src/flow.ts` handles title, play, the finale, game over and restart, plus hit-stop and slow-motion timing; `src/render.ts` draws and runs the particle effects; `src/sound.ts` synthesizes every sound and the finale waltz with WebAudio; `src/main.ts` wires input.
 
 Third-party notices ship in `third-party-notices/`.
+
+## Difficulty and balance
+
+The twenty-bar climb is deliberately paced: the first five bars teach short, generous catches; the middle adds swaying, high and clown-rider bars; the final stretch widens gaps, speeds the clowns and tightens catch timing. The golden trapeze is still and fair. `npm run balance` runs deterministic multi-seed bots and prints the success, height, time and segment-difficulty summary used to tune the climb.

@@ -1,6 +1,5 @@
 import { Credits, Flow, type FlowEvent } from './flow';
-import { Rng } from './rng';
-import { DT, setHeld, step, type Sim, type SimEvent } from './sim';
+import { nextJump } from './bot';
 
 export class ButtonLatch {
   held = false;
@@ -140,29 +139,6 @@ export class AttractCycle {
     this.page = pages[(pages.indexOf(this.page) + 1) % pages.length]!;
     this.pageSince = now;
   }
-}
-
-const cloneSim = (sim: Sim) => {
-  const copy = structuredClone(sim);
-  Object.setPrototypeOf(copy.rng, Rng.prototype);
-  return copy;
-};
-
-/** Finds one clean, upward catch from the exact simulation state shown on screen. */
-function nextJump(sim: Sim) {
-  const from = sim.flyer.bar;
-  for (let swing = 0.8; swing < 8; swing += 0.04) {
-    const trial = cloneSim(sim);
-    const events: SimEvent[] = [];
-    if (trial.flyer.mode === 'ready') setHeld(trial, true, events);
-    for (let t = 0; t < swing; t += DT) step(trial, DT, events);
-    setHeld(trial, false, events);
-    for (let t = 0; t < 0.15; t += DT) step(trial, DT, events);
-    setHeld(trial, true, events);
-    for (let t = 0; t < 4 && !events.some(event => event.type === 'catch' || event.type === 'net'); t += DT) step(trial, DT, events);
-    if (events.some((event): event is Extract<SimEvent, { type: 'catch' }> => event.type === 'catch' && event.bar > from)) return swing;
-  }
-  return null;
 }
 
 /** A seeded player that sends the same hold/release/press inputs as a person to a real Flow. */

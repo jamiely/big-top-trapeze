@@ -1,6 +1,6 @@
 import { finaleTally, FINALE_SKIP, type Flow } from './flow';
 import {
-  barAnchor, barHands, guidePath, height, netHeight, REACH, showGuide, WORLD_W, type Bar, type Sim, type SimEvent,
+  barAnchor, barHands, guidePath, height, netHeight, showGuide, WORLD_W, type Bar, type Sim, type SimEvent,
 } from './sim';
 
 const RED = '#c81d32', DEEP = '#3a0612', GOLD = '#f4c14a', CREAM = '#fff3d6';
@@ -429,7 +429,7 @@ export class View {
     if (this.sy(a.y) < -200 * s || this.sy(h.y) > this.canvas.height + 200 * s) return;
     const flying = sim.flyer.mode === 'fly';
     const dist = Math.hypot(h.x - sim.flyer.x, h.y - sim.flyer.y);
-    const near = flying && bar.index !== sim.flyer.bar && dist < REACH * 1.6;
+    const near = flying && bar.index !== sim.flyer.bar && dist < bar.reach * 1.6;
     if (bar.kind === 'clown') this.clown(a.x, a.y, sim.time, bar);
     else {
       // Rigging hook.
@@ -456,10 +456,10 @@ export class View {
     ctx.stroke();
     if (near) {
       // Catch hint: a glow that brightens as the hands come into reach.
-      const k = Math.max(0, 1 - (dist - REACH) / (REACH * 0.6));
-      const inReach = dist <= REACH;
+      const k = Math.max(0, 1 - (dist - bar.reach) / (bar.reach * 0.6));
+      const inReach = dist <= bar.reach;
       ctx.fillStyle = inReach ? `rgba(255, 230, 120, ${0.35 + 0.15 * Math.sin(now * 20)})` : `rgba(255, 230, 120, ${0.12 * k})`;
-      ctx.beginPath(); ctx.arc(this.sx(h.x), this.sy(h.y), REACH * s, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(this.sx(h.x), this.sy(h.y), bar.reach * s, 0, Math.PI * 2); ctx.fill();
     }
     ctx.strokeStyle = bar.kind === 'sway' ? '#ff6b7d' : bar.kind === 'golden' ? '#ffe27a' : GOLD;
     ctx.lineWidth = (bar.kind === 'golden' ? 16 : 10) * s; ctx.lineCap = 'round';

@@ -165,7 +165,9 @@ describe('catch and miss', () => {
 function capture(regrab: number, top = 1) {
   const sim = createSim(42, top);
   const events: SimEvent[] = [];
-  setHeld(sim, true, events); run(sim, 0.86, events); setHeld(sim, false, events); run(sim, regrab, events);
+  const jump = bestJump(sim);
+  if (!jump) throw new Error('capture tent should have a clean jump');
+  setHeld(sim, true, events); run(sim, jump.swing, events); setHeld(sim, false, events); run(sim, regrab, events);
   setHeld(sim, true, events);
   for (let t = 0; t < 4 && !events.some(e => e.type === 'catch' || e.type === 'net'); t += DT) step(sim, DT, events);
   return { sim, events, result: events.find(e => e.type === 'catch' || e.type === 'net')! };
@@ -173,7 +175,14 @@ function capture(regrab: number, top = 1) {
 
 describe('near misses and combos', () => {
   it('a catch at the outer reach is an edge (near-miss) catch; a close one is perfect', () => {
-    const edge = capture(0.05).result, centre = capture(0.25).result;
+    let edge: SimEvent | null = null;
+    for (let regrab = 0.01; regrab < 0.8 && !edge; regrab += DT) {
+      const sim = createSim(42, 1);
+      const jump = bestJump(sim)!;
+      const result = attempt(sim, jump.swing, regrab);
+      if (result?.type === 'catch' && result.edge) edge = result;
+    }
+    const centre = capture(0.05).result;
     expect(edge).toMatchObject({ type: 'catch', edge: true, perfect: false, combo: 0 });
     expect(centre).toMatchObject({ type: 'catch', edge: false });
     expect(PERFECT_REACH).toBeLessThan(0.65);

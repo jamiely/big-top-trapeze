@@ -36,6 +36,8 @@ export interface Bar {
   omega: number;
   /** Resting sway amplitude of the empty bar. */
   sway: number;
+  /** Catch radius for this bar; later bars leave less margin for timing errors. */
+  reach: number;
   /** Clown only: half the ride length and its angular speed. */
   ride: number;
   rideSpeed: number;
@@ -102,24 +104,65 @@ export function barHands(bar: Bar, time: number) {
 /** Height of the bar's hands at rest: the climb is measured on this. */
 export const restHeight = (bar: Bar) => bar.ay - bar.rope;
 
+type Range = readonly [number, number];
+interface Difficulty {
+  gap: Range;
+  rise: Range;
+  highRise: Range;
+  swayChance: number;
+  highChance: number;
+  clownChance: number;
+  sway: Range;
+  drift: Range;
+  clownRide: Range;
+  clownSpeed: Range;
+  reach: number;
+}
+
+/** One deliberate twenty-bar climb: teach, mix, tense, then a calm golden finish. */
+export function difficulty(index: number): Difficulty {
+  if (index <= 5) return {
+    gap: [150, 210], rise: [110, 145], highRise: [110, 145],
+    swayChance: 0.35, highChance: 0, clownChance: 0, sway: [0.12, 0.24], drift: [0, 0.03],
+    clownRide: [0, 0], clownSpeed: [0, 0], reach: 220,
+  };
+  if (index <= 12) return {
+    gap: [220, 320], rise: [155, 200], highRise: [215, 245],
+    swayChance: 0.35, highChance: 0.22, clownChance: 0.16, sway: [0.38, 0.6], drift: [0.04, 0.12],
+    clownRide: [75, 110], clownSpeed: [1.1, 1.55], reach: 105,
+  };
+  if (index < TOP_BAR) return {
+    gap: [270, 360], rise: [180, 220], highRise: [235, 270],
+    swayChance: 0.35, highChance: 0.25, clownChance: 0.28, sway: [0.62, 0.86], drift: [0.08, 0.16],
+    clownRide: [95, 135], clownSpeed: [1.7, 2.3], reach: 85,
+  };
+  return {
+    gap: [210, 280], rise: [155, 185], highRise: [155, 185],
+    swayChance: 0, highChance: 0, clownChance: 0, sway: [0, 0], drift: [0, 0],
+    clownRide: [0, 0], clownSpeed: [0, 0], reach: REACH,
+  };
+}
+
 export function makeBar(index: number, rng: Rng, prev?: Bar): Bar {
-  const bar: Bar = { index, kind: 'still', ax: 330, ay: 760, rope: ROPE, theta: 0, omega: 0, sway: 0,
+  const bar: Bar = { index, kind: 'still', ax: 330, ay: 760, rope: ROPE, theta: 0, omega: 0, sway: 0, reach: REACH,
     ride: 0, rideSpeed: 0, ridePhase: 0 };
   if (!prev) return bar;
+  const tune = difficulty(index);
   const roll = rng.next();
-  if (index >= 6 && prev.kind !== 'clown' && roll < 0.22) bar.kind = 'clown';
-  else if (index >= 4 && roll < 0.42) bar.kind = 'high';
-  else if (index >= 2 && roll < 0.7) bar.kind = 'sway';
-  const climb = Math.min(index * 4, 50);
-  const dy = bar.kind === 'high' ? rng.range(230, 280) : rng.range(130, 190) + climb * 0.6;
-  let dx = rng.range(200, 340) * rng.sign();
+  const clownChance = prev.kind === 'clown' ? 0 : tune.clownChance;
+  if (roll < clownChance) bar.kind = 'clown';
+  else if (roll < clownChance + tune.highChance) bar.kind = 'high';
+  else if (roll < clownChance + tune.highChance + tune.swayChance) bar.kind = 'sway';
+  const dy = bar.kind === 'high' ? rng.range(...tune.highRise) : rng.range(...tune.rise);
+  let dx = rng.range(...tune.gap) * rng.sign();
   if (prev.ax + dx < 190 || prev.ax + dx > WORLD_W - 190) dx = -dx;
   bar.ax = Math.max(190, Math.min(WORLD_W - 190, prev.ax + dx));
   bar.ay = prev.ay + dy;
-  bar.sway = bar.kind === 'sway' ? rng.range(0.35, 0.55) : bar.kind === 'clown' ? 0.12 : rng.range(0.08, 0.18);
+  bar.sway = bar.kind === 'sway' ? rng.range(...tune.sway) : rng.range(...tune.drift);
+  bar.reach = tune.reach;
   if (bar.kind === 'clown') {
-    bar.ride = rng.range(70, 110);
-    bar.rideSpeed = rng.range(0.9, 1.3);
+    bar.ride = rng.range(...tune.clownRide);
+    bar.rideSpeed = rng.range(...tune.clownSpeed);
     bar.ridePhase = rng.range(0, Math.PI * 2);
     bar.ax = Math.max(190 + bar.ride, Math.min(WORLD_W - 190 - bar.ride, bar.ax));
   }
@@ -147,7 +190,7 @@ export function ensureBars(sim: Sim, upTo: number) {
     const bar = makeBar(sim.bars.length, sim.rng, sim.bars[sim.bars.length - 1]);
     if (bar.index === sim.top) {
       // The golden trapeze hangs still at the top of the tent: the last catch should be about the jump, not the bar.
-      bar.kind = 'golden'; bar.ride = 0; bar.rideSpeed = 0; bar.sway = 0.1; bar.theta = 0.1; bar.omega = 0;
+      bar.kind = 'golden'; bar.ride = 0; bar.rideSpeed = 0; bar.sway = 0; bar.reach = REACH; bar.theta = 0; bar.omega = 0;
     }
     sim.bars.push(bar);
   }
@@ -158,6 +201,16 @@ function placeOnBar(sim: Sim, index: number) {
   bar.theta = 0; bar.omega = 0;
   const hands = barHands(bar, sim.time);
   sim.flyer = { mode: 'ready', bar: index, x: hands.x, y: hands.y, vx: 0, vy: 0, t: 0 };
+}
+
+/** Test/capture hook: begin a run already hanging from a generated bar. */
+export function startAtBar(sim: Sim, index: number) {
+  const bar = Math.max(0, Math.min(sim.top - 1, Math.floor(index)));
+  ensureBars(sim, bar);
+  sim.base = bar;
+  sim.catches = bar;
+  sim.best = Math.max(0, restHeight(sim.bars[bar]!) - restHeight(sim.bars[0]!));
+  placeOnBar(sim, bar);
 }
 
 export const height = (sim: Sim) => Math.round(sim.best);
@@ -233,7 +286,7 @@ export function catchable(sim: Sim) {
     if (bar.index === f.bar && f.t < SELF_CATCH_DELAY) continue;
     const h = barHands(bar, sim.time);
     const dist = Math.hypot(h.x - f.x, h.y - f.y);
-    if (dist <= REACH && (!found || dist < found.dist)) found = { index: bar.index, dist };
+    if (dist <= bar.reach && (!found || dist < found.dist)) found = { index: bar.index, dist };
   }
   return found;
 }
@@ -265,11 +318,11 @@ export function step(sim: Sim, dt = DT, events: SimEvent[] = []) {
     const hit = sim.held ? catchable(sim) : null;
     if (hit) {
       const bar = sim.bars[hit.index]!;
-      const edge = hit.dist > REACH * EDGE_REACH;
-      const perfect = hit.dist <= REACH * PERFECT_REACH;
+      const edge = hit.dist > bar.reach * EDGE_REACH;
+      const perfect = hit.dist <= bar.reach * PERFECT_REACH;
       sim.combo = perfect ? sim.combo + 1 : 0;
       sim.bestCombo = Math.max(sim.bestCombo, sim.combo);
-      const style = (edge ? Math.round((50 + 150 * (hit.dist / REACH - EDGE_REACH) / (1 - EDGE_REACH)) / 10) * 10 : 0) +
+      const style = (edge ? Math.round((50 + 150 * (hit.dist / bar.reach - EDGE_REACH) / (1 - EDGE_REACH)) / 10) * 10 : 0) +
         (perfect && sim.combo > 1 ? COMBO_BONUS * Math.min(sim.combo, COMBO_CAP) : 0);
       // Momentum carries into the new swing: the tangential part of the flyer's velocity.
       const a = barAnchor(bar, sim.time);

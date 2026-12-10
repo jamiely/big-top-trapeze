@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { nextJump } from './bot';
 import { Credits, finaleTally, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS, TALLY_START, type FlowEvent } from './flow';
 import { DT, NETS, NET_SECONDS } from './sim';
 
@@ -74,12 +75,14 @@ describe('flow', () => {
   });
 });
 
-/** Seed 42 jump to bar 1 (as the capture script plays it); `regrab` sets how close the hands come. */
+/** A planned jump to bar 1; `regrab` sets how close the hands come. */
 const jump = (flow: Flow, regrab: number) => {
   const events: FlowEvent[] = [];
   const tick = () => events.push(...flow.tick(DT));
+  const swing = nextJump(flow.sim);
+  if (swing === null) throw new Error('seed 42 should have a clean opening jump');
   events.push(...flow.down());
-  while (flow.sim.flyer.t < 0.86) tick();
+  while (flow.sim.flyer.t < swing) tick();
   events.push(...flow.up());
   for (let t = 0; t < regrab; t += DT) tick();
   events.push(...flow.down());
@@ -88,17 +91,20 @@ const jump = (flow: Flow, regrab: number) => {
 };
 /** A flow whose tent is one bar tall: the first catch is the golden trapeze. */
 const toTop = () => {
-  const flow = new Flow(42, new Credits(false), false, 1);
-  flow.down(); flow.up();
-  jump(flow, 0.25);
-  return flow;
+  for (let regrab = 0.01; regrab < 0.8; regrab += 0.01) {
+    const flow = new Flow(42, new Credits(false), false, 1);
+    flow.down(); flow.up();
+    const events = jump(flow, regrab);
+    if (events.some(event => event.type === 'catch' && !event.edge)) return flow;
+  }
+  throw new Error('seed 42 should have a clean golden catch');
 };
 
 describe('juice timing', () => {
   it('a catch freezes the world for HIT_STOP, then play resumes', () => {
     const flow = new Flow(42, new Credits(false), false, 2);
     flow.down(); flow.up();
-    jump(flow, 0.25);
+    jump(flow, 0.05);
     expect(flow.sim.catches).toBe(1);
     expect(flow.freeze).toBeCloseTo(HIT_STOP, 5);
     const time = flow.sim.time;

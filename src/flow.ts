@@ -1,4 +1,4 @@
-import { createSim, height, NET_BONUS, score, setHeld, step, DT, TOP_BAR, TOP_BONUS, type Sim, type SimEvent } from './sim';
+import { createSim, height, NET_BONUS, score, setHeld, startAtBar, step, DT, TOP_BAR, TOP_BONUS, type Sim, type SimEvent } from './sim';
 
 export type Phase = 'title' | 'play' | 'finale' | 'over';
 /** Flow-only events for transitions that need app-level effects. */
@@ -52,7 +52,7 @@ export class Flow {
   private accumulator = 0;
   private button = false;
 
-  constructor(readonly seed: number, readonly credits = new Credits(false), private reseed = true, readonly top = TOP_BAR, readonly demo = false) {
+  constructor(readonly seed: number, readonly credits = new Credits(false), private reseed = true, readonly top = TOP_BAR, readonly demo = false, readonly startBar = 0) {
     this.sim = createSim(seed, top);
   }
 
@@ -83,6 +83,7 @@ export class Flow {
   start() {
     this.run++;
     this.sim = createSim(this.reseed ? (this.seed + this.run * 7919) >>> 0 : this.seed, this.top);
+    if (this.startBar > 0) startAtBar(this.sim, this.startBar);
     this.setPhase('play');
     this.accumulator = 0;
     this.freeze = 0;
