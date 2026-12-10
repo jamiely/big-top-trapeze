@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { probeSloppy, runBot, type BotKind, type BotRun } from './bot';
 import { TOP_BAR, createSim, ensureBars } from './sim';
 
@@ -66,41 +66,40 @@ let sloppyRuns: BotRun[] = [];
 const runs = (kind: BotKind, first = 1, count = SEEDS) => Array.from({ length: count }, (_, index) => runBot(first + index, kind));
 
 describe('difficulty balance', () => {
-  it('solves skilled seeds 1–100', () => {
-    skilledRuns = runs('skilled', 1, SEEDS / 2);
-    expect(skilledRuns).toHaveLength(SEEDS / 2);
-  });
-
-  it('solves skilled seeds 101–200 and checks fairness', () => {
+  beforeAll(() => { skilledRuns = runs('skilled', 1, SEEDS / 2); });
+  beforeAll(() => {
     skilledRuns.push(...runs('skilled', SEEDS / 2 + 1, SEEDS / 2));
     skilled = summarize('skilled', skilledRuns);
+  });
+  beforeAll(() => { sloppyRuns = runs('sloppy', 1, SEEDS / 2); });
+  beforeAll(() => {
+    sloppyRuns.push(...runs('sloppy', SEEDS / 2 + 1, SEEDS / 2));
+    sloppy = summarize('sloppy', sloppyRuns);
+  });
+  beforeAll(() => { mashing = summarize('mashing', runs('mashing')); });
+  beforeAll(() => {
+    gaps = meanGaps();
+    probe = sloppyFailureRates();
+  });
+
+  it('keeps skilled climbs fair and in an arcade-length range', () => {
     expect(skilled.success).toBeGreaterThanOrEqual(0.95);
     expect(skilled.clearSeconds).toBeGreaterThanOrEqual(60);
     expect(skilled.clearSeconds).toBeLessThanOrEqual(180);
   });
 
-  it('runs sloppy seeds 1–100', () => {
-    sloppyRuns = runs('sloppy', 1, SEEDS / 2);
-    expect(sloppyRuns).toHaveLength(SEEDS / 2);
-  });
-
-  it('runs sloppy seeds 101–200 and checks the success band', () => {
-    sloppyRuns.push(...runs('sloppy', SEEDS / 2 + 1, SEEDS / 2));
-    sloppy = summarize('sloppy', sloppyRuns);
+  it('lets a sloppy bot clear sometimes, but not trivially', () => {
     expect(sloppy.success).toBeGreaterThanOrEqual(0.1);
     expect(sloppy.success).toBeLessThanOrEqual(0.6);
     expect(sloppy.bars).toBeGreaterThan(5);
   });
 
   it('makes mashing fail early', () => {
-    mashing = summarize('mashing', runs('mashing'));
     expect(mashing.success).toBe(0);
     expect(mashing.bars).toBeLessThan(5);
   });
 
   it('raises gap and sloppy failure rates through the climb', () => {
-    gaps = meanGaps();
-    probe = sloppyFailureRates();
     expect(gaps[0]).toBeLessThan(gaps[1]!);
     expect(gaps[1]).toBeLessThan(gaps[2]!);
     expect(probe.rates[1]).toBeGreaterThanOrEqual(probe.rates[0]! + 0.015);

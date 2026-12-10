@@ -87,8 +87,10 @@ function reachesHigherBar(sim: Sim, sourceStep: number, paths: TargetPath[]) {
 const planCache = new Map<string, number | null>();
 
 function planKey(sim: Sim) {
-  const flyer = sim.flyer, bar = sim.bars[flyer.bar]!;
-  return [sim.seed, sim.time, flyer.mode, flyer.bar, flyer.x, flyer.y, flyer.vx, flyer.vy, flyer.t, bar.theta, bar.omega].join(':');
+  const flyer = sim.flyer, bar = sim.bars[flyer.bar]!, target = sim.bars[flyer.bar + 1];
+  return [sim.seed, sim.top, sim.time, flyer.mode, flyer.bar, flyer.x, flyer.y, flyer.vx, flyer.vy, flyer.t,
+    bar.theta, bar.omega, target?.index, target?.kind, target?.ax, target?.ay, target?.rope, target?.theta,
+    target?.omega, target?.sway, target?.reach, target?.ride, target?.rideSpeed, target?.ridePhase].join(':');
 }
 
 function exactNextJump(sim: Sim) {
