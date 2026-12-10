@@ -84,15 +84,6 @@ function reachesHigherBar(sim: Sim, sourceStep: number, paths: TargetPath[]) {
   return false;
 }
 
-const planCache = new Map<string, number | null>();
-
-function planKey(sim: Sim) {
-  const flyer = sim.flyer, bar = sim.bars[flyer.bar]!, target = sim.bars[flyer.bar + 1];
-  return [sim.seed, sim.top, sim.time, flyer.mode, flyer.bar, flyer.x, flyer.y, flyer.vx, flyer.vy, flyer.t,
-    bar.theta, bar.omega, target?.index, target?.kind, target?.ax, target?.ay, target?.rope, target?.theta,
-    target?.omega, target?.sway, target?.reach, target?.ride, target?.rideSpeed, target?.ridePhase].join(':');
-}
-
 function exactNextJump(sim: Sim) {
   const from = sim.flyer.bar;
   const swinging = cloneExact(sim);
@@ -125,8 +116,6 @@ function exactNextJump(sim: Sim) {
 /** Finds one clean, upward catch from the exact simulation state shown on screen. */
 export function nextJump(sim: Sim, fast = false) {
   if (!fast) return exactNextJump(sim);
-  const key = planKey(sim);
-  if (planCache.has(key)) return planCache.get(key)!;
   const from = sim.flyer.bar;
   const higher = higherBarPaths(sim, from);
   const swinging = cloneSim(sim);
@@ -143,7 +132,6 @@ export function nextJump(sim: Sim, fast = false) {
     if (reachesHigherBar(swinging, swingStep, higher.paths)) {
       const trial = cloneSim(swinging);
       if (releaseAndCatch(trial, from) === 'catch') {
-        planCache.set(key, candidate);
         return candidate;
       }
     }
@@ -156,11 +144,9 @@ export function nextJump(sim: Sim, fast = false) {
     if (trial.flyer.mode === 'ready') setHeld(trial, true);
     for (let t = 0; t < swing; t += DT) step(trial, DT);
     if (releaseAndCatch(trial, from) === 'catch') {
-      planCache.set(key, swing);
       return swing;
     }
   }
-  planCache.set(key, null);
   return null;
 }
 

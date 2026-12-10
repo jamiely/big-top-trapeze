@@ -65,19 +65,27 @@ let sloppyRuns: BotRun[] = [];
 
 const runs = (kind: BotKind, first = 1, count = SEEDS) => Array.from({ length: count }, (_, index) => runBot(first + index, kind));
 
-describe('difficulty balance', () => {
-  beforeAll(() => { skilledRuns = runs('skilled', 1, SEEDS / 2); });
+function timedBeforeAll(label: string, setup: () => void) {
   beforeAll(() => {
+    const started = performance.now();
+    setup();
+    console.info(`[balance setup] ${label}: ${(performance.now() - started).toFixed(0)}ms`);
+  });
+}
+
+describe('difficulty balance', () => {
+  timedBeforeAll('skilled seeds 1–100', () => { skilledRuns = runs('skilled', 1, SEEDS / 2); });
+  timedBeforeAll('skilled seeds 101–200', () => {
     skilledRuns.push(...runs('skilled', SEEDS / 2 + 1, SEEDS / 2));
     skilled = summarize('skilled', skilledRuns);
   });
-  beforeAll(() => { sloppyRuns = runs('sloppy', 1, SEEDS / 2); });
-  beforeAll(() => {
+  timedBeforeAll('sloppy seeds 1–100', () => { sloppyRuns = runs('sloppy', 1, SEEDS / 2); });
+  timedBeforeAll('sloppy seeds 101–200', () => {
     sloppyRuns.push(...runs('sloppy', SEEDS / 2 + 1, SEEDS / 2));
     sloppy = summarize('sloppy', sloppyRuns);
   });
-  beforeAll(() => { mashing = summarize('mashing', runs('mashing')); });
-  beforeAll(() => {
+  timedBeforeAll('mashing seeds', () => { mashing = summarize('mashing', runs('mashing')); });
+  timedBeforeAll('gaps and sloppy probes', () => {
     gaps = meanGaps();
     probe = sloppyFailureRates();
   });

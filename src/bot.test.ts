@@ -3,10 +3,14 @@ import { nextJump } from './bot';
 import { createSim } from './sim';
 
 describe('fast jump plans', () => {
-  it('does not reuse a one-bar layout plan for a full climb with the same seed', () => {
-    const oneBarPlan = nextJump(createSim(42, 1), true);
-    const fullClimbPlan = nextJump(createSim(42, 20), true);
-    expect(oneBarPlan).not.toBe(fullClimbPlan);
-    expect(fullClimbPlan).toBe(nextJump(createSim(42, 20)));
+  it('replans when only a later bar changes', () => {
+    const sim = createSim(42, 3);
+    sim.bars[1]!.reach = 0;
+    sim.bars[2]!.reach = 1_000;
+    sim.bars[3]!.reach = 0;
+    expect(nextJump(sim, true)).not.toBeNull();
+
+    sim.bars[2]!.reach = 0;
+    expect(nextJump(sim, true)).toBeNull();
   });
 });
