@@ -55,16 +55,59 @@ function meanGaps() {
   return gaps.map((gap, segment) => gap / counts[segment]!);
 }
 
-describe('difficulty balance', () => {
-  it('keeps a long skilled climb fair while making timing and mashing matter', () => {
-    const runs = (kind: BotKind) => Array.from({ length: SEEDS }, (_, index) => runBot(index + 1, kind));
-    const skilled = summarize('skilled', runs('skilled'));
-    const sloppy = summarize('sloppy', runs('sloppy'));
-    const mashing = summarize('mashing', runs('mashing'));
-    const gaps = meanGaps();
-    const probe = sloppyFailureRates();
-    const probeFailures = probe.rates;
+let skilled!: ReturnType<typeof summarize>;
+let sloppy!: ReturnType<typeof summarize>;
+let mashing!: ReturnType<typeof summarize>;
+let gaps!: number[];
+let probe!: ReturnType<typeof sloppyFailureRates>;
+let skilledRuns: BotRun[] = [];
+let sloppyRuns: BotRun[] = [];
 
+const runs = (kind: BotKind, first = 1, count = SEEDS) => Array.from({ length: count }, (_, index) => runBot(first + index, kind));
+
+describe('difficulty balance', () => {
+  it('solves skilled seeds 1–100', () => {
+    skilledRuns = runs('skilled', 1, SEEDS / 2);
+    expect(skilledRuns).toHaveLength(SEEDS / 2);
+  });
+
+  it('solves skilled seeds 101–200 and checks fairness', () => {
+    skilledRuns.push(...runs('skilled', SEEDS / 2 + 1, SEEDS / 2));
+    skilled = summarize('skilled', skilledRuns);
+    expect(skilled.success).toBeGreaterThanOrEqual(0.95);
+    expect(skilled.clearSeconds).toBeGreaterThanOrEqual(60);
+    expect(skilled.clearSeconds).toBeLessThanOrEqual(180);
+  });
+
+  it('runs sloppy seeds 1–100', () => {
+    sloppyRuns = runs('sloppy', 1, SEEDS / 2);
+    expect(sloppyRuns).toHaveLength(SEEDS / 2);
+  });
+
+  it('runs sloppy seeds 101–200 and checks the success band', () => {
+    sloppyRuns.push(...runs('sloppy', SEEDS / 2 + 1, SEEDS / 2));
+    sloppy = summarize('sloppy', sloppyRuns);
+    expect(sloppy.success).toBeGreaterThanOrEqual(0.1);
+    expect(sloppy.success).toBeLessThanOrEqual(0.6);
+    expect(sloppy.bars).toBeGreaterThan(5);
+  });
+
+  it('makes mashing fail early', () => {
+    mashing = summarize('mashing', runs('mashing'));
+    expect(mashing.success).toBe(0);
+    expect(mashing.bars).toBeLessThan(5);
+  });
+
+  it('raises gap and sloppy failure rates through the climb', () => {
+    gaps = meanGaps();
+    probe = sloppyFailureRates();
+    expect(gaps[0]).toBeLessThan(gaps[1]!);
+    expect(gaps[1]).toBeLessThan(gaps[2]!);
+    expect(probe.rates[1]).toBeGreaterThanOrEqual(probe.rates[0]! + 0.015);
+    expect(probe.rates[2]).toBeGreaterThanOrEqual(probe.rates[1]! + 0.015);
+  });
+
+  it('prints the deterministic balance table', () => {
     console.table([skilled, sloppy, mashing].map(summary => ({
       bot: summary.bot,
       'success %': (summary.success * 100).toFixed(1),
@@ -75,20 +118,8 @@ describe('difficulty balance', () => {
       segment,
       'mean horizontal gap': gaps[index]!.toFixed(1),
       attempts: probe.attempts[index],
-      'sloppy failure %': (probeFailures[index]! * 100).toFixed(1),
+      'sloppy failure %': (probe.rates[index]! * 100).toFixed(1),
     })));
-
-    expect(skilled.success).toBeGreaterThanOrEqual(0.95);
-    expect(sloppy.success).toBeGreaterThanOrEqual(0.1);
-    expect(sloppy.success).toBeLessThanOrEqual(0.6);
-    expect(sloppy.bars).toBeGreaterThan(5);
-    expect(mashing.success).toBe(0);
-    expect(mashing.bars).toBeLessThan(5);
-    expect(gaps[0]).toBeLessThan(gaps[1]!);
-    expect(gaps[1]).toBeLessThan(gaps[2]!);
-    expect(probeFailures[1]).toBeGreaterThanOrEqual(probeFailures[0]! + 0.015);
-    expect(probeFailures[2]).toBeGreaterThanOrEqual(probeFailures[1]! + 0.015);
-    expect(skilled.clearSeconds).toBeGreaterThanOrEqual(60);
-    expect(skilled.clearSeconds).toBeLessThanOrEqual(180);
-  }, 30_000);
+    expect(skilled).toBeDefined();
+  });
 });
