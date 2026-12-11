@@ -5,9 +5,10 @@
 // --ref . captures this checkout; another ref is built in a temporary worktree.
 // --art-only recomposes posters from the captured gameplay still.
 import { chromium } from 'playwright';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -74,19 +75,50 @@ const hasFfmpeg = () => {
   catch { return false; }
 };
 
+const pause = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+const freePort = () => new Promise((resolve, reject) => {
+  const server = createServer();
+  server.once('error', reject);
+  server.listen(0, '127.0.0.1', () => {
+    const { port } = server.address();
+    server.close(error => error ? reject(error) : resolve(port));
+  });
+});
+
 const work = mkdtempSync(join(tmpdir(), 'bigtop-launchbox-media-'));
 let source = repo;
+let checkout = source;
+let devServer;
 if (ref !== '.' && !artOnly) {
   source = join(work, 'src');
+  checkout = source;
   run('git', ['worktree', 'add', '--detach', source, ref]);
   symlinkSync(join(repo, 'node_modules'), join(source, 'node_modules'));
 }
 const commit = run('git', ['rev-parse', '--short', 'HEAD'], source);
 if (!artOnly) {
   console.log(`capturing ${GAME.title} at ${ref} (${commit})`);
-  run('npm', ['run', 'build'], source);
+  const port = await freePort();
+  devServer = spawn('npm', ['run', 'dev', '--', '--port', String(port), '--strictPort'], {
+    cwd: source,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const origin = `http://127.0.0.1:${port}`;
+  let output = '';
+  devServer.stdout.on('data', chunk => { output += chunk; });
+  devServer.stderr.on('data', chunk => { output += chunk; });
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(origin)).ok) break;
+    } catch { /* Vite is still starting. */ }
+    if (devServer.exitCode !== null) throw new Error(`Vite dev server exited: ${output}`);
+    await pause(100);
+  }
+  if (Date.now() >= deadline) throw new Error(`Timed out starting Vite dev server: ${output}`);
+  source = origin;
 }
-const url = `file://${join(source, 'dist/index.html')}${GAME.query}`;
+const url = source.startsWith('http') ? `${source}${GAME.query}` : `file://${join(source, 'dist/index.html')}${GAME.query}`;
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 try {
   for (const type of ['Screenshot - Game Title', 'Screenshot - Gameplay', 'Clear Logo', 'Box - Front', 'Banner', 'Fanart - Background']) {
@@ -107,7 +139,8 @@ try {
   console.log(`wrote ${out}`);
 } finally {
   await browser.close();
-  if (source !== repo) run('git', ['worktree', 'remove', '--force', source]);
+  if (devServer && !devServer.killed) devServer.kill('SIGTERM');
+  if (checkout !== repo) run('git', ['worktree', 'remove', '--force', checkout]);
   rmSync(work, { recursive: true, force: true });
 }
 
@@ -119,10 +152,9 @@ async function capture() {
   await page.goto(url);
   await page.waitForFunction(GAME.ready);
   await page.waitForTimeout(350);
+  await page.screenshot({ path: image('Screenshot - Game Title') });
   await startFlight(page);
   await page.screenshot({ path: image('Screenshot - Gameplay') });
-  // Keep every distributable still in active play rather than a title/menu state.
-  copyFileSync(image('Screenshot - Gameplay'), image('Screenshot - Game Title'));
   mkdirSync(join(repo, 'docs/media'), { recursive: true });
   copyFileSync(image('Screenshot - Gameplay'), join(repo, 'docs/media/portrait.png'));
   await page.close();

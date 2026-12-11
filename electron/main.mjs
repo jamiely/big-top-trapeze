@@ -72,7 +72,13 @@ async function createWindow() {
     autoHideMenuBar: true,
     backgroundColor: "#05070d",
     show: false,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      preload: path.join(projectRoot, "electron", "preload.cjs"),
+      ...(smoke ? { additionalArguments: ["--bigtop-electron-smoke"] } : {}),
+    },
   });
   win.setMenu(null);
   const allowedOrigin = devUrl ? new URL(devUrl).origin : origin;

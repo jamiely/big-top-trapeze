@@ -3,10 +3,10 @@ import { Credits, Flow } from './flow';
 import { View, type ArcadeUi } from './render';
 import { Sound } from './sound';
 import { TOP_BAR, WORLD_W } from './sim';
+import { testHooksEnabled } from './test-hooks';
 
 const params = new URLSearchParams(location.search);
-// The explicit query flag is used by deterministic captures and the packaged Electron smoke test.
-const test = params.has('test');
+const test = testHooksEnabled(import.meta.env.DEV, window.bigtopElectronSmoke === true, location.search);
 const requestedSeed = test ? Number(params.get('seed')) : NaN;
 const fixedSeed = test && params.has('seed') && Number.isFinite(requestedSeed);
 const seed = fixedSeed ? requestedSeed >>> 0 : Date.now() >>> 0;
@@ -153,6 +153,7 @@ requestAnimationFrame(frame);
 
 declare global {
   interface Window {
+    bigtopElectronSmoke?: boolean;
     bigtop?: {
       flow: Flow; view: View; sound: Sound; worldWidth: number;
       arcade: { attract: AttractCycle; forceAttract: (page: AttractPage) => void; beginInitials: (score: number) => void; initials: () => boolean; scores: () => HighScore[] };
