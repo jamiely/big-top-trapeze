@@ -42,6 +42,10 @@ The simulation (`src/sim.ts`) is pure and deterministic: swing physics, flight, 
 
 Third-party notices ship in `third-party-notices/`.
 
+## Windows download
+
+When a release is available, download the `portable.exe` from the repository’s **latest** release for a no-install desktop run, or download `setup.exe` to install it. Both Windows builds are produced from the same checked release commit.
+
 ## Difficulty and balance
 
 The twenty-bar climb is deliberately paced: the first five bars teach short, generous catches; the middle adds swaying, high and clown-rider bars; the final stretch widens gaps, speeds the clowns and tightens catch timing. The golden trapeze is still and fair. `npm run balance` runs deterministic multi-seed bots and prints the success, height, time and segment-difficulty summary used to tune the climb.

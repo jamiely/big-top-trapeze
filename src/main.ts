@@ -5,7 +5,8 @@ import { Sound } from './sound';
 import { TOP_BAR, WORLD_W } from './sim';
 
 const params = new URLSearchParams(location.search);
-const test = import.meta.env.DEV && params.has('test');
+// The explicit query flag is used by deterministic captures and the packaged Electron smoke test.
+const test = params.has('test');
 const requestedSeed = test ? Number(params.get('seed')) : NaN;
 const fixedSeed = test && params.has('seed') && Number.isFinite(requestedSeed);
 const seed = fixedSeed ? requestedSeed >>> 0 : Date.now() >>> 0;
