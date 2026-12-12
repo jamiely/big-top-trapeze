@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nextJump } from './bot';
-import { Credits, finaleTally, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS, TALLY_START, type FlowEvent } from './flow';
+import { Credits, finaleTally, Flow, FINALE_SECONDS, FINALE_SKIP, HIT_STOP, OVER_LOCK, SLOW_SECONDS, TALLY_POP_SECONDS, type FlowEvent } from './flow';
 import { DT, NETS, NET_SECONDS } from './sim';
 
 /** Advance in 60 Hz frames, as the browser does. */
@@ -184,7 +184,7 @@ describe('golden-trapeze finale', () => {
 });
 
 describe('finale tally', () => {
-  it('counts up line by line and lands exactly on the score, after the skip gate opens', () => {
+  it('counts up line by line and lands exactly on the score before the skip gate opens', () => {
     const flow = toTop();
     const sim = flow.sim;
     expect(finaleTally(sim, 0)).toMatchObject({ total: 0, done: false, visible: 0 });
@@ -198,6 +198,7 @@ describe('finale tally', () => {
     expect(end.done).toBe(true);
     expect(end.total).toBe(flow.score);
     expect(end.lines.map(l => l.shown)).toEqual(end.lines.map(l => l.value));
-    expect(TALLY_START).toBeLessThan(FINALE_SKIP); // counting is under way before a press can skip it
+    expect(end.doneAt + TALLY_POP_SECONDS).toBeLessThanOrEqual(FINALE_SKIP); // a player cannot skip before seeing the landing punch
+    expect(finaleTally(sim, FINALE_SKIP)).toMatchObject({ done: true, total: flow.score });
   });
 });

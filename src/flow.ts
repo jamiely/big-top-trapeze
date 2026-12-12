@@ -139,9 +139,11 @@ export class Flow {
   }
 }
 
-/** Finale tally: when it starts counting and how long each line takes, in finale seconds. */
-export const TALLY_START = 1.0;
-export const TALLY_LINE = 0.45;
+/** Finale tally: it finishes just before the 1.5-second skip gate, so every clear lands its full score. */
+export const TALLY_START = 0.6;
+export const TALLY_LINE = 0.16;
+/** The total's landing punch, kept before the skip gate so it is actually seen. */
+export const TALLY_POP_SECONDS = 0.25;
 
 export interface TallyLine { label: string; value: number; shown: number }
 /** The score tally at `t` seconds into the finale: each line counts up in turn, then the total. */
@@ -160,6 +162,7 @@ export function finaleTally(sim: Sim, t: number) {
     if (k >= 1) line.shown = line.value;
     total += line.shown;
   });
-  const done = t >= TALLY_START + lines.length * TALLY_LINE;
-  return { lines, total: done ? score(sim) : total, done, visible: lines.filter((_, i) => t >= TALLY_START + i * TALLY_LINE).length };
+  const doneAt = TALLY_START + lines.length * TALLY_LINE;
+  const done = t >= doneAt;
+  return { lines, total: done ? score(sim) : total, done, doneAt, visible: lines.filter((_, i) => t >= TALLY_START + i * TALLY_LINE).length };
 }

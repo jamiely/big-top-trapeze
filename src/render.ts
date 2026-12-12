@@ -1,4 +1,4 @@
-import { finaleTally, FINALE_SKIP, type Flow } from './flow';
+import { finaleTally, FINALE_SKIP, TALLY_POP_SECONDS, type Flow } from './flow';
 import {
   barAnchor, barHands, guidePath, height, netHeight, showGuide, WORLD_W, type Bar, type Sim, type SimEvent,
 } from './sim';
@@ -258,7 +258,7 @@ export class View {
     });
     if (tally.visible > 0) {
       const y = top + tally.lines.length * lineH + 70 * s;
-      const pop = tally.done ? 1 + 0.15 * Math.max(0, 1 - (t - 2.8) * 4) : 1;
+      const pop = tally.done ? 1 + 0.15 * Math.max(0, 1 - (t - tally.doneAt) / TALLY_POP_SECONDS) : 1;
       ctx.textAlign = 'center';
       this.fit(String(tally.total), 140 * s * pop, width * 0.8); this.outlined(String(tally.total), cx, y, tally.done ? GOLD : CREAM);
     }
