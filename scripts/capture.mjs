@@ -9,7 +9,8 @@ import path from 'node:path';
 const origin = process.argv[2] ?? process.env.BIGTOP_URL ?? 'http://127.0.0.1:5173';
 const outdir = path.resolve(process.argv[3] ?? 'docs/media');
 const width = Number(process.argv[4] ?? 1050), height = Number(process.argv[5] ?? 1680);
-const browser = await chromium.launch({ headless: true, channel: process.env.BIGTOP_CHANNEL ?? 'chrome' });
+// Capture with the system Google Chrome, never Playwright's bundled Chromium.
+const browser = await chromium.launch({ headless: true, executablePath: process.env.BIGTOP_CHROME ?? '/usr/bin/google-chrome' });
 try {
   await mkdir(outdir, { recursive: true });
   const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });

@@ -74,6 +74,7 @@ jobs:
           make_latest: ${{ startsWith(github.ref, 'refs/tags/v') }}
           target_commitish: ${{ github.sha }}
           body: |
+            Built from ${{ github.sha }}
             Windows desktop builds from commit `${{ github.sha }}`.
             Download the `portable.exe` for a no-install desktop run, or `setup.exe` to install the game.
           files: release-assets/*.exe
