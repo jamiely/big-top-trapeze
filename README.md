@@ -10,7 +10,7 @@ A one-button circus climb. Hang on a swinging trapeze, let go at the perfect mom
 - Catches at the edge of your reach add style points; perfect catches close to the bar in a row build a combo bonus. Height is your score.
 - Catch the golden trapeze at the top of the tent for the finale and a bonus for every net you still have.
 - Miss and you bounce off the safety net under the last bar you caught. You have three nets.
-- For the first three jumps a faint dotted line shows where you would fly.
+- For the first three catches, a dotted flight guide turns mint green and brackets a higher bar when releasing now and quickly holding again is predicted to catch it. Follow the RELEASE NOW cue, then press and hold to catch. After three catches, the timing is yours.
 - Later bars sway harder, some hang higher (gold ropes and a star), and some ride along a wire with a clown on a unicycle.
 - **C** adds a credit in credit mode (`?credits=1` in the browser, `--credits` on desktop; free play is the default). Each start costs one credit.
 - A qualifying score opens a three-letter initials entry: tap to advance a letter, then hold for about 0.35 seconds to lock it. The entry finishes after 10 seconds without input.

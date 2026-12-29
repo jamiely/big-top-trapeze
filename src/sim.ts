@@ -250,6 +250,32 @@ export function guidePath(sim: Sim) {
   return predictPath(f.x, f.y, f.vx, f.vy, 0.8);
 }
 
+/** Tutorial-only preview of a jump released now, then held again after 150 ms.
+ * Run the real physics against a private copy: moving bars, wall bounces and
+ * the safety net must agree with the actual catch. Never mutate the live run.
+ */
+export function releaseWindow(sim: Sim): number | null {
+  if (!showGuide(sim) || sim.flyer.mode !== 'swing' || !sim.held) return null;
+  const from = sim.flyer.bar;
+  const trial: Sim = {
+    ...sim,
+    bars: sim.bars.map(bar => ({ ...bar })),
+    flyer: { ...sim.flyer },
+    rng: Object.assign(Object.create(Rng.prototype) as Rng, sim.rng),
+  };
+  setHeld(trial, false);
+  for (let i = 0; i < Math.round(0.15 / DT); i++) step(trial);
+  if (trial.flyer.mode !== 'fly') return null;
+  setHeld(trial, true);
+  for (let i = 0; i < 4 / DT; i++) {
+    const events = step(trial);
+    const hit = events.find(event => event.type === 'catch');
+    if (hit) return hit.bar > from ? hit.bar : null;
+    if (events.some(event => event.type === 'net')) return null;
+  }
+  return null;
+}
+
 /** Space down or up. Pure input; effects resolve in step(). */
 export function setHeld(sim: Sim, held: boolean, events: SimEvent[] = []) {
   if (sim.over || held === sim.held) return events;
