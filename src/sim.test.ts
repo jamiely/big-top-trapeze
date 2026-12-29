@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   amplitude, barHands, catchable, COMBO_BONUS, createSim, DT, ensureBars, guidePath, NEAR_MISS, NET_BONUS, NETS,
-  NET_SECONDS, PERFECT_REACH, REACH, restHeight, score, setHeld, showGuide, step, TOP_BAR, TOP_BONUS,
+  NET_SECONDS, PERFECT_REACH, REACH, releaseWindow, restHeight, score, setHeld, showGuide, step, TOP_BAR, TOP_BONUS,
   type Sim, type SimEvent,
 } from './sim';
 
@@ -278,5 +278,53 @@ describe('restart', () => {
     expect(fresh.flyer.mode).toBe('ready');
     expect(fresh.flyer.bar).toBe(0);
     expect(fresh.time).toBe(0);
+  });
+});
+
+describe('tutorial release window', () => {
+  it('waits for a genuine higher-bar opportunity rather than promising a stationary release', () => {
+    const sim = createSim(42);
+    expect(releaseWindow(sim)).toBeNull();
+    setHeld(sim, true);
+    expect(releaseWindow(sim)).toBeNull();
+    let target: number | null = null;
+    for (let i = 0; i < 8 / DT && target === null; i++) {
+      step(sim);
+      target = releaseWindow(sim);
+    }
+    expect(target).not.toBeNull();
+  });
+
+  it('predicts actual catches for several seeds while leaving live state and RNG unchanged', () => {
+    for (const seed of [1, 7, 42, 123]) {
+      const sim = createSim(seed);
+      setHeld(sim, true);
+      let target: number | null = null;
+      for (let i = 0; i < 8 / DT && target === null; i++) {
+        step(sim);
+        target = releaseWindow(sim);
+      }
+      expect(target).not.toBeNull();
+      const before = clone(sim);
+      expect(releaseWindow(sim)).toBe(target);
+      expect(sim).toEqual(before);
+      const replay = clone(sim);
+      setHeld(replay, false);
+      for (let i = 0; i < Math.round(0.15 / DT); i++) step(replay);
+      setHeld(replay, true);
+      const events: SimEvent[] = [];
+      for (let i = 0; i < 4 / DT && !events.some(e => e.type === 'catch' || e.type === 'net'); i++) step(replay, DT, events);
+      expect(events.find(e => e.type === 'catch')).toMatchObject({ bar: target });
+    }
+  });
+
+  it('does not coach after the third catch or while already flying', () => {
+    const sim = createSim(42);
+    setHeld(sim, true);
+    sim.catches = 3;
+    expect(releaseWindow(sim)).toBeNull();
+    sim.catches = 0;
+    setHeld(sim, false);
+    expect(releaseWindow(sim)).toBeNull();
   });
 });

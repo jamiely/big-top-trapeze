@@ -1,6 +1,6 @@
 import { finaleTally, FINALE_SKIP, TALLY_POP_SECONDS, type Flow } from './flow';
 import {
-  barAnchor, barHands, guidePath, height, netHeight, showGuide, WORLD_W, type Bar, type Sim, type SimEvent,
+  barAnchor, barHands, guidePath, height, netHeight, releaseWindow, showGuide, WORLD_W, type Bar, type Sim, type SimEvent,
 } from './sim';
 
 const RED = '#c81d32', DEEP = '#3a0612', GOLD = '#f4c14a', CREAM = '#fff3d6';
@@ -124,8 +124,10 @@ export class View {
     this.tent(now);
     this.spotlight(sim);
     this.floorAndNet(sim, now);
+    const tutorialTarget = flow.phase === 'play' ? releaseWindow(sim) : null;
     for (const bar of sim.bars) this.bar(sim, bar, now);
-    if (showGuide(sim) && flow.phase === 'play') this.guide(sim, now);
+    if (showGuide(sim) && flow.phase === 'play') this.guide(sim, now, tutorialTarget);
+    if (tutorialTarget !== null) this.releaseTarget(sim, tutorialTarget);
     this.drawDust(dt);
     this.flyer(sim, now);
     if (flow.slow > 0) this.slowVignette(flow.slow);
@@ -136,7 +138,7 @@ export class View {
     if (finale < 0) {
       const blockingOverlay = arcade?.initials || arcade?.tableHighlight;
       if (arcade?.attract && arcade.attract !== 'demo') this.attractPage(arcade.attract, arcade);
-      else if (!blockingOverlay) this.hud(flow, now, arcade);
+      else if (!blockingOverlay) this.hud(flow, now, arcade, tutorialTarget);
       if (arcade?.initials) this.initialsEntry(arcade.initials);
       else if (arcade?.tableHighlight) this.scoreTable(arcade.scores, arcade.tableHighlight, 'HIGH SCORES');
     }
@@ -510,16 +512,34 @@ export class View {
     void time;
   }
 
-  private guide(sim: Sim, now: number) {
+  private guide(sim: Sim, now: number, target: number | null) {
     const { ctx } = this;
     const pts = guidePath(sim);
     const fade = sim.flyer.mode === 'fly' ? Math.max(0, 1 - sim.flyer.t / 0.6) : 1;
     pts.forEach((p, i) => {
       if (i % 2) return;
       const alpha = (0.55 - (i / pts.length) * 0.4) * fade * (0.85 + 0.15 * Math.sin(now * 6 - i));
-      ctx.fillStyle = `rgba(255, 243, 214, ${alpha})`;
+      ctx.fillStyle = target === null ? `rgba(255, 243, 214, ${alpha})` : `rgba(126, 255, 190, ${Math.min(1, alpha * 1.6)})`;
       ctx.beginPath(); ctx.arc(this.sx(p.x), this.sy(p.y), 6 * this.scale, 0, Math.PI * 2); ctx.fill();
     });
+  }
+
+  /** A steady, high-contrast bracket identifies the predicted higher bar. */
+  private releaseTarget(sim: Sim, target: number) {
+    const { ctx, scale: s } = this;
+    const h = barHands(sim.bars[target]!, sim.time);
+    const x = this.sx(h.x), y = this.sy(h.y);
+    ctx.save();
+    ctx.strokeStyle = '#7effbe'; ctx.lineWidth = 5 * s;
+    ctx.beginPath();
+    for (const side of [-1, 1]) {
+      ctx.moveTo(x + side * 54 * s, y - 24 * s);
+      ctx.lineTo(x + side * 76 * s, y - 24 * s);
+      ctx.lineTo(x + side * 76 * s, y + 24 * s);
+      ctx.lineTo(x + side * 54 * s, y + 24 * s);
+    }
+    ctx.stroke();
+    ctx.restore();
   }
 
   private flyer(sim: Sim, now: number) {
@@ -602,7 +622,7 @@ export class View {
     return px;
   }
 
-  private hud(flow: Flow, now: number, arcade?: ArcadeUi) {
+  private hud(flow: Flow, now: number, arcade: ArcadeUi | undefined, tutorialTarget: number | null) {
     const { ctx, canvas } = this;
     const s = this.scale;
     const left = this.offsetX, width = WORLD_W * s, cx = left + width / 2;
@@ -640,9 +660,12 @@ export class View {
     } else if (flow.phase === 'play') {
       const f = sim.flyer;
       const hint = f.mode === 'ready' ? 'HOLD SPACE TO SWING'
-        : f.mode === 'swing' && sim.catches < 3 ? 'LET GO TO FLY'
-        : f.mode === 'fly' && sim.catches < 3 ? 'PRESS TO CATCH' : '';
-      if (hint) { this.fit(hint, 54 * s, width * 0.84); this.outlined(hint, cx, canvas.height - 110 * s, CREAM); }
+        : f.mode === 'swing' && sim.catches < 3 ? (tutorialTarget !== null ? 'RELEASE NOW!' : 'KEEP SWINGING')
+        : f.mode === 'fly' && sim.catches < 3 ? 'PRESS AND HOLD TO CATCH' : '';
+      if (hint) {
+        this.fit(hint, 54 * s, width * 0.84);
+        this.outlined(hint, cx, canvas.height - 110 * s, tutorialTarget === null ? CREAM : '#7effbe');
+      }
       if (f.mode === 'net') {
         const text = sim.nets > 0 ? 'MISS!' : 'LAST NET!';
         this.fit(text, 130 * s, width * 0.8); this.outlined(text, cx, canvas.height * 0.4, RED);
